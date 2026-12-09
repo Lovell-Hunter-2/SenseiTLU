@@ -1,9 +1,9 @@
 /**
  * Catalog Service (Zero-Firestore-Read Mode)
- * 
+ *
  * Serves subjects and study materials directly from static CDN json (/data/catalog.json)
- * with Memory + LocalStorage caching.
- * Cuts Firestore reads by 95-100% and guarantees zero downtime for students.
+ * with Memory + LocalStorage caching and ETag-friendly HTTP revalidation.
+ * Cuts Firestore reads by 95-100% and eliminates redundant CDN bandwidth transfers.
  */
 
 export interface StaticDocument {
@@ -35,68 +35,123 @@ export interface CatalogData {
   documents: Record<string, StaticDocument[]>;
 }
 
+const CATALOG_URL = '/data/catalog.json';
 const LOCAL_STORAGE_KEY = 'sensei_static_catalog_v1';
+const LAST_CHECK_STORAGE_KEY = 'sensei_catalog_last_checked_at';
+const BUILD_ID_STORAGE_KEY = 'sensei_catalog_build_id';
+const REVALIDATE_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes across refreshes unless new deploy or forced
+
 let memoryCatalog: CatalogData | null = null;
 let isFetchingPromise: Promise<CatalogData | null> | null = null;
+let isRevalidatingPromise: Promise<CatalogData | null> | null = null;
 let lastRevalidationTime = 0;
 
-/**
- * Revalidate the catalog from CDN in the background without blocking the UI.
- * If a newer version/lastUpdated is found, updates cache and dispatches 'sensei-catalog-updated'.
- */
-export async function revalidateCatalogInBackground(force = false): Promise<CatalogData | null> {
-  const now = Date.now();
-  // Throttle background check to at most once every 30 seconds unless forced
-  if (!force && now - lastRevalidationTime < 30 * 1000) {
-    return memoryCatalog;
-  }
-  lastRevalidationTime = now;
-
+function getCurrentBuildId(): string {
   try {
-    const url = `/data/catalog.json?v=${now}`;
-    const response = await fetch(url, {
-      cache: 'no-cache',
-      headers: { 'Accept': 'application/json' }
-    });
+    return typeof __APP_BUILD_ID__ !== 'undefined' ? String(__APP_BUILD_ID__) : '';
+  } catch {
+    return '';
+  }
+}
 
-    if (!response.ok) return null;
-    const incoming: CatalogData = await response.json();
-    if (!incoming || !Array.isArray(incoming.subjects) || incoming.subjects.length === 0) return null;
+function getStoredLastCheck(): number {
+  try {
+    return Number(localStorage.getItem(LAST_CHECK_STORAGE_KEY) || 0);
+  } catch {
+    return 0;
+  }
+}
 
-    const currentVersion = memoryCatalog?.version || 0;
-    const currentUpdated = memoryCatalog?.lastUpdated || '';
-
-    // Check if new catalog is available
-    const isNewer = incoming.version > currentVersion || incoming.lastUpdated !== currentUpdated;
-    if (isNewer || !memoryCatalog) {
-      console.log('[CatalogService] Newer catalog detected on CDN. Auto-updating client cache...', incoming.version, incoming.lastUpdated);
-      memoryCatalog = incoming;
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(incoming));
-      } catch (e) {}
-
-      // Dispatch event for active UI components to update live without reload
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('sensei-catalog-updated', { detail: incoming }));
-      }
+function markCheckedNow(buildId: string): void {
+  const now = Date.now();
+  lastRevalidationTime = now;
+  try {
+    localStorage.setItem(LAST_CHECK_STORAGE_KEY, String(now));
+    if (buildId) {
+      localStorage.setItem(BUILD_ID_STORAGE_KEY, buildId);
     }
-    return incoming;
-  } catch (err) {
-    // Network error or offline - silently ignore
-    return null;
+  } catch {}
+}
+
+function isNewDeploymentBuild(currentBuildId: string): boolean {
+  if (!currentBuildId) return false;
+  try {
+    const saved = localStorage.getItem(BUILD_ID_STORAGE_KEY) || '';
+    return saved !== currentBuildId;
+  } catch {
+    return false;
   }
 }
 
 /**
+ * Revalidate the catalog from CDN in the background without blocking the UI.
+ * Relies on HTTP ETag / 304 Not Modified (no random timestamp cache-busting)
+ * and automatically triggers once whenever a new build is deployed.
+ */
+export async function revalidateCatalogInBackground(force = false): Promise<CatalogData | null> {
+  const now = Date.now();
+  const currentBuildId = getCurrentBuildId();
+  const newDeploy = isNewDeploymentBuild(currentBuildId);
+  const lastStoredCheck = getStoredLastCheck();
+  const effectiveLastCheck = Math.max(lastRevalidationTime, lastStoredCheck);
+
+  if (!force && !newDeploy && now - effectiveLastCheck < REVALIDATE_COOLDOWN_MS) {
+    return memoryCatalog;
+  }
+
+  if (isRevalidatingPromise && !force) {
+    return isRevalidatingPromise;
+  }
+
+  const run = async (): Promise<CatalogData | null> => {
+    markCheckedNow(currentBuildId);
+    try {
+      const response = await fetch(CATALOG_URL, {
+        cache: force || newDeploy ? 'reload' : 'default',
+        headers: { Accept: 'application/json' },
+      });
+
+      if (!response.ok) return null;
+      const incoming: CatalogData = await response.json();
+      if (!incoming || !Array.isArray(incoming.subjects) || incoming.subjects.length === 0) return null;
+
+      const currentVersion = memoryCatalog?.version || 0;
+      const currentUpdated = memoryCatalog?.lastUpdated || '';
+
+      const isNewer = incoming.version !== currentVersion || incoming.lastUpdated !== currentUpdated;
+      if (isNewer || !memoryCatalog) {
+        memoryCatalog = incoming;
+        try {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(incoming));
+        } catch {}
+
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('sensei-catalog-updated', { detail: incoming }));
+        }
+      }
+      return incoming;
+    } catch {
+      // Network error or offline - silently ignore
+      return null;
+    } finally {
+      isRevalidatingPromise = null;
+    }
+  };
+
+  isRevalidatingPromise = run();
+  return isRevalidatingPromise;
+}
+
+/**
  * Load the catalog from static file or cache (Stale-While-Revalidate)
- * Returns cached catalog instantly (0ms) and checks for updates in background.
+ * Returns cached catalog instantly (0ms) and only checks CDN when cooldown expires or deploy changes.
  */
 export async function loadCatalog(forceFresh = false): Promise<CatalogData | null> {
   if (forceFresh) {
     return revalidateCatalogInBackground(true);
   }
 
-  // 1. If memory catalog exists, return immediately & trigger background revalidation
+  // 1. If memory catalog exists, return immediately & conditionally revalidate if stale/new build
   if (memoryCatalog) {
     revalidateCatalogInBackground(false).catch(() => {});
     return memoryCatalog;
@@ -109,26 +164,25 @@ export async function loadCatalog(forceFresh = false): Promise<CatalogData | nul
       const parsed: CatalogData = JSON.parse(stored);
       if (parsed && Array.isArray(parsed.subjects) && parsed.subjects.length > 0) {
         memoryCatalog = parsed;
-        // Trigger background revalidation to ensure latest version from Vercel CDN
         revalidateCatalogInBackground(false).catch(() => {});
         return parsed;
       }
     }
-  } catch (e) {
+  } catch {
     // ignore parsing error
   }
 
-  // 3. Fallback: First time visitor with empty cache - fetch directly
+  // 3. Fallback: First time visitor with empty cache - fetch directly using HTTP cache / ETag
   if (isFetchingPromise) {
     return isFetchingPromise;
   }
 
+  const currentBuildId = getCurrentBuildId();
   isFetchingPromise = (async () => {
     try {
-      const url = `/data/catalog.json?v=${Date.now()}`;
-      const response = await fetch(url, {
-        cache: 'no-cache',
-        headers: { 'Accept': 'application/json' }
+      const response = await fetch(CATALOG_URL, {
+        cache: 'default',
+        headers: { Accept: 'application/json' },
       });
 
       if (!response.ok) {
@@ -136,11 +190,12 @@ export async function loadCatalog(forceFresh = false): Promise<CatalogData | nul
       }
 
       const data: CatalogData = await response.json();
+      markCheckedNow(currentBuildId);
       if (data && Array.isArray(data.subjects) && data.subjects.length > 0) {
         memoryCatalog = data;
         try {
           localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
-        } catch (e) {}
+        } catch {}
         return data;
       }
       return memoryCatalog;
