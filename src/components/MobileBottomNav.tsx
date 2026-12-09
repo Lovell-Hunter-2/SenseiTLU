@@ -17,7 +17,7 @@ import {
 import { MOBILE_BOTTOM_TABS } from './navigationConfig';
 import { useEcosystemApps, EcosystemAppItem } from '../hooks/useEcosystemApps';
 import { toggleAIAssistant, pingAIAssistant } from './AIAssistantWidget';
-import { ECOSYSTEM_ICONS } from './EcosystemManagerModal';
+import { ECOSYSTEM_ICONS } from '../types/ecosystem';
 
 // Dedicated custom tile styling matching Image 2
 const APP_STYLE_MAP: Record<
