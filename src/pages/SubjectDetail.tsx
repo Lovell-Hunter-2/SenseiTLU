@@ -1010,7 +1010,7 @@ export default function SubjectDetail() {
   return (
     <div className="w-full max-w-[1760px] mx-auto px-1 sm:px-3 lg:px-4 flex justify-between gap-3 xl:gap-6 2xl:gap-8 relative">
       {/* Banner dọc bên trái - cố định sát lề */}
-      <SideBannerColumn side="left" className="hidden xl:block w-36 2xl:w-48" stickyTop="top-20" />
+      <SideBannerColumn side="left" className="hidden xl:block w-36 2xl:w-48" stickyTop="top-20" minWidthQuery="(min-width: 1280px)" />
 
       {/* Nội dung chính của môn học */}
       <div className="flex-1 max-w-5xl mx-auto min-w-0 space-y-6 sm:space-y-8">
@@ -1713,7 +1713,7 @@ export default function SubjectDetail() {
       </div>
 
       {/* Banner dọc bên phải - cố định sát lề */}
-      <SideBannerColumn side="right" className="hidden xl:block w-36 2xl:w-48" stickyTop="top-20" />
+      <SideBannerColumn side="right" className="hidden xl:block w-36 2xl:w-48" stickyTop="top-20" minWidthQuery="(min-width: 1280px)" />
     </div>
   );
 }
