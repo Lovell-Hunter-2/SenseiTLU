@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import "@google/model-viewer";
+import { ensureModelViewerLoaded } from "../utils/modelViewerLoader";
 import { 
   X, 
   UploadCloud, 
@@ -32,6 +32,7 @@ import {
   DEFAULT_MAIN_MASCOT,
   MASCOT_OPTIONS,
   WebTheme,
+  withMascotVersion,
 } from "../types/banner";
 
 const CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID || "";
@@ -519,15 +520,29 @@ function HeroImageManagerModalContent({
   const [saving, setSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [mascotFileMissing, setMascotFileMissing] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
 
   const selectedMascotSrc = form.mainMascot || DEFAULT_MAIN_MASCOT;
+
+  useEffect(() => {
+    if ((!isOpen && !inline) || activeTab !== 'appearance') return;
+    let cancelled = false;
+    ensureModelViewerLoaded()
+      .then(() => {
+        if (!cancelled) setViewerReady(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, inline, activeTab]);
 
   useEffect(() => {
     if (!isOpen && !inline) return;
     let cancelled = false;
     setMascotFileMissing(false);
     if (selectedMascotSrc.startsWith('/')) {
-      fetch(selectedMascotSrc, { method: 'HEAD' })
+      fetch(withMascotVersion(selectedMascotSrc), { method: 'HEAD' })
         .then((res) => {
           if (cancelled) return;
           const ct = res.headers.get('content-type') || '';
@@ -986,29 +1001,33 @@ function HeroImageManagerModalContent({
                   </div>
 
                   <div className="relative flex-1 flex items-center justify-center min-h-[200px] my-2">
-                    <model-viewer
-                      key={selectedMascotObj.src}
-                      src={selectedMascotObj.src}
-                      alt={selectedMascotObj.name}
-                      loading="eager"
-                      camera-controls
-                      auto-rotate
-                      rotation-per-second="18deg"
-                      disable-zoom
-                      camera-orbit="0deg 78deg 100%"
-                      field-of-view="28deg"
-                      environment-image="neutral"
-                      tone-mapping="neutral"
-                      exposure="1.2"
-                      shadow-intensity="1"
-                      shadow-softness="0.35"
-                      interaction-prompt="none"
-                      style={{
-                        width: "100%",
-                        height: "210px",
-                        backgroundColor: "transparent",
-                      }}
-                    />
+                    {viewerReady ? (
+                      <model-viewer
+                        key={withMascotVersion(selectedMascotObj.src)}
+                        src={withMascotVersion(selectedMascotObj.src)}
+                        alt={selectedMascotObj.name}
+                        loading="lazy"
+                        camera-controls
+                        auto-rotate
+                        rotation-per-second="18deg"
+                        disable-zoom
+                        camera-orbit="0deg 78deg 100%"
+                        field-of-view="28deg"
+                        environment-image="neutral"
+                        tone-mapping="neutral"
+                        exposure="1.2"
+                        shadow-intensity="1"
+                        shadow-softness="0.35"
+                        interaction-prompt="none"
+                        style={{
+                          width: "100%",
+                          height: "210px",
+                          backgroundColor: "transparent",
+                        }}
+                      />
+                    ) : (
+                      <div className="w-8 h-8 border-2 border-blue-400/50 border-t-transparent rounded-full animate-spin" />
+                    )}
                     {mascotFileMissing && (
                       <div className="absolute inset-x-2 bottom-1 p-2 rounded-lg bg-amber-950/90 border border-amber-500/50 text-[11px] text-amber-200 text-center">
                         File <code>{selectedMascotObj.src}</code> chưa có trên server hiện tại (ngoài web sẽ tự fallback về <code>/capytlu.glb</code>). Hãy đẩy đủ file lên <code>public/</code> và deploy lại.
