@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import '@google/model-viewer';
+import { ensureModelViewerLoaded } from '../utils/modelViewerLoader';
+import { withMascotVersion } from '../types/banner';
 
 // Helper easing function for smooth organic bowing motion
 function easeInOutCubic(t: number): number {
@@ -20,8 +21,18 @@ export const BowingMascot3D: React.FC<BowingMascot3DProps> = ({
   const modelRef = useRef<HTMLElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isBowing, setIsBowing] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    ensureModelViewerLoaded().then(() => {
+      if (!cancelled) setViewerReady(true);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!viewerReady) return;
     const viewer = modelRef.current as any;
     const container = containerRef.current;
     if (!viewer || !container) return;
@@ -104,7 +115,7 @@ export const BowingMascot3D: React.FC<BowingMascot3DProps> = ({
     return () => {
       cancelAnimationFrame(animationFrameId);
     };
-  }, [side]);
+  }, [side, viewerReady]);
 
   return (
     <div className={`flex flex-col items-center select-none ${className}`}>
@@ -123,28 +134,31 @@ export const BowingMascot3D: React.FC<BowingMascot3DProps> = ({
           className="w-full h-full origin-bottom will-change-transform"
           style={{ transform: 'perspective(600px) rotateX(0deg) translateY(0px)' }}
         >
-          <model-viewer
-            ref={modelRef as any}
-            src="/capytlu_bow.glb"
-            alt={`Mascot SenseiTLU cúi đầu (${side === 'left' ? 'trái' : 'phải'})`}
-            camera-controls={false}
-            disable-zoom
-            camera-orbit={`${side === 'left' ? '-20deg' : '20deg'} 74deg 100%`}
-            field-of-view="28deg"
-            environment-image="neutral"
-            tone-mapping="neutral"
-            exposure="1.25"
-            shadow-intensity="1.2"
-            shadow-softness="0.4"
-            animation-name="idle"
-            autoplay
-            interaction-prompt="none"
-            style={{
-              width: '100%',
-              height: '100%',
-              backgroundColor: 'transparent',
-            }}
-          />
+          {viewerReady && (
+            <model-viewer
+              ref={modelRef as any}
+              src={withMascotVersion('/capytlu_bow.glb')}
+              alt={`Mascot SenseiTLU cúi đầu (${side === 'left' ? 'trái' : 'phải'})`}
+              loading="lazy"
+              camera-controls={false}
+              disable-zoom
+              camera-orbit={`${side === 'left' ? '-20deg' : '20deg'} 74deg 100%`}
+              field-of-view="28deg"
+              environment-image="neutral"
+              tone-mapping="neutral"
+              exposure="1.25"
+              shadow-intensity="1.2"
+              shadow-softness="0.4"
+              animation-name="idle"
+              autoplay
+              interaction-prompt="none"
+              style={{
+                width: '100%',
+                height: '100%',
+                backgroundColor: 'transparent',
+              }}
+            />
+          )}
         </div>
 
         {/* Dynamic shadow on the ground */}
