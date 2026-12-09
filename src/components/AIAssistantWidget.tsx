@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles } from 'lucide-react';
-import { AIAssistant } from './AIAssistant';
+
+const AIAssistant = lazy(() => import('./AIAssistant').then((m) => ({ default: m.AIAssistant })));
 
 // Global state using events so the layout header can trigger it
 export const toggleAIAssistant = () => {
@@ -118,11 +119,13 @@ export function AIAssistantWidget() {
     <>
       <AnimatePresence>
         {isOpen && !isMinimized && (
-          <AIAssistant 
-            isVisible={true} 
-            onClose={() => { setIsOpen(false); setIsMinimized(false); }} 
-            onMinimize={() => setIsMinimized(true)}
-          />
+          <Suspense fallback={null}>
+            <AIAssistant 
+              isVisible={true} 
+              onClose={() => { setIsOpen(false); setIsMinimized(false); }} 
+              onMinimize={() => setIsMinimized(true)}
+            />
+          </Suspense>
         )}
       </AnimatePresence>
 
