@@ -109,6 +109,7 @@ export default function PopupBanner() {
             <img 
               src={config.popupImageUrl} 
               alt={config.popupTitle || 'Quảng cáo'} 
+              decoding="async"
               className="max-h-[80vh] max-w-[90vw] md:max-w-xl w-auto h-auto object-contain rounded-2xl md:rounded-3xl shadow-2xl block"
             />
             {config.popupLinkUrl && (
