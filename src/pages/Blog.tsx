@@ -222,7 +222,7 @@ export default function Blog() {
           <article id={`post-${post.id}`} key={post.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm hover:shadow-md transition-shadow scroll-mt-24">
             {post.imageUrl && (
               <div className="w-full bg-slate-100 dark:bg-slate-800 border-b border-slate-100 dark:border-slate-800">
-                <img src={post.imageUrl} alt={post.title} className="w-full max-h-[600px] object-contain" referrerPolicy="no-referrer" />
+                <img src={post.imageUrl} alt={post.title} loading="lazy" decoding="async" className="w-full max-h-[600px] object-contain" referrerPolicy="no-referrer" />
               </div>
             )}
             <div className="p-6 sm:p-8">
@@ -266,12 +266,12 @@ export default function Blog() {
                     components={{
                       a: ({ node, ...props }) => {
                         if (props.href && isImageUrl(props.href)) {
-                          return <img src={props.href} alt="Blog image" className="rounded-xl max-w-full h-auto my-4" referrerPolicy="no-referrer" />;
+                          return <img src={props.href} alt="Blog image" loading="lazy" decoding="async" className="rounded-xl max-w-full h-auto my-4" referrerPolicy="no-referrer" />;
                         }
                         return <a {...props} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline" />;
                       },
                       img: ({ node, ...props }) => (
-                        <img {...props} className="rounded-xl max-w-full h-auto my-4" referrerPolicy="no-referrer" />
+                        <img {...props} loading="lazy" decoding="async" className="rounded-xl max-w-full h-auto my-4" referrerPolicy="no-referrer" />
                       )
                     }}
                   >
