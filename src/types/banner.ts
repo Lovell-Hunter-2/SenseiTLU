@@ -9,6 +9,13 @@ export interface MascotOption {
 }
 
 export const DEFAULT_MAIN_MASCOT = '/capytlu_mangto.glb';
+export const MASCOT_ASSET_VERSION = '20261209';
+
+export function withMascotVersion(src: string): string {
+  if (!src || !src.startsWith('/') || src.includes('v=')) return src;
+  const separator = src.includes('?') ? '&' : '?';
+  return `${src}${separator}v=${MASCOT_ASSET_VERSION}`;
+}
 
 export const MASCOT_OPTIONS: MascotOption[] = [
   {
