@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, Suspense, lazy } from 'react';
 import { doc, getDoc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
@@ -9,10 +9,11 @@ import {
   formatMaintenanceMessage,
 } from '../types/maintenance';
 import { useAuth } from '../contexts/AuthContext';
-import MaintenanceScreen from './MaintenanceScreen';
-import MaintenanceModal from './MaintenanceModal';
 import { AlertTriangle, ArrowRight, Clock, Bell, X } from 'lucide-react';
 import { useLocation, Link } from 'react-router-dom';
+
+const MaintenanceScreen = lazy(() => import('./MaintenanceScreen'));
+const MaintenanceModal = lazy(() => import('./MaintenanceModal'));
 
 export default function MaintenanceGuard({ children }: { children: React.ReactNode }) {
   const { isAdmin, loading: authLoading } = useAuth();
@@ -125,11 +126,15 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
             </div>
           </div>
 
-          <MaintenanceModal
-            isOpen={showAdminModal}
-            onClose={() => setShowAdminModal(false)}
-            onSaved={(newCfg) => setConfig(newCfg)}
-          />
+          {showAdminModal && (
+            <Suspense fallback={null}>
+              <MaintenanceModal
+                isOpen={showAdminModal}
+                onClose={() => setShowAdminModal(false)}
+                onSaved={(newCfg) => setConfig(newCfg)}
+              />
+            </Suspense>
+          )}
 
           {children}
         </>
@@ -142,7 +147,11 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
     }
 
     // Non-admin visitor is gated by the maintenance screen
-    return <MaintenanceScreen config={config!} onRefresh={fetchConfig} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+        <MaintenanceScreen config={config!} onRefresh={fetchConfig} />
+      </Suspense>
+    );
   }
 
   // 2. SCHEDULED MAINTENANCE: Start time is in the future
@@ -186,11 +195,15 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
           </div>
         )}
 
-        <MaintenanceModal
-          isOpen={showAdminModal}
-          onClose={() => setShowAdminModal(false)}
-          onSaved={(newCfg) => setConfig(newCfg)}
-        />
+        {showAdminModal && (
+          <Suspense fallback={null}>
+            <MaintenanceModal
+              isOpen={showAdminModal}
+              onClose={() => setShowAdminModal(false)}
+              onSaved={(newCfg) => setConfig(newCfg)}
+            />
+          </Suspense>
+        )}
 
         {children}
       </>
