@@ -1,17 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import "@google/model-viewer";
 import { useBannerConfig } from "../hooks/useBannerConfig";
-import { DEFAULT_MAIN_MASCOT } from "../types/banner";
+import { DEFAULT_MAIN_MASCOT, withMascotVersion } from "../types/banner";
+import { ensureModelViewerLoaded } from "../utils/modelViewerLoader";
 
 const FALLBACK_MASCOT = "/capytlu.glb";
 
-// Đảm bảo không lỗi trong môi trường build/SSR
-if (typeof window !== "undefined" && typeof customElements !== "undefined") {
-  const ModelViewerClass = customElements.get("model-viewer") as any;
-  if (ModelViewerClass) {
-    ModelViewerClass.minimumRenderScale = 1;
-  }
-}
+// Session-level verification cache so returning to Home doesn't repeat HEAD requests
+const verifiedMascotSrcCache = new Map<string, string>();
 
 // Type declarations cho JSX
 declare global {
@@ -94,50 +89,156 @@ function easeInOutCubic(t: number): number {
 export const Mascot3D: React.FC<Mascot3DProps> = ({ className = "", trackMouse = true, src }) => {
   const bannerConfig = useBannerConfig();
   const requestedSrc = src || bannerConfig.mainMascot || DEFAULT_MAIN_MASCOT;
-  const [resolvedSrc, setResolvedSrc] = useState<string>(requestedSrc);
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() => verifiedMascotSrcCache.get(requestedSrc) || requestedSrc);
   const [hasModelError, setHasModelError] = useState(false);
+  const [isVisibleInViewport, setIsVisibleInViewport] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
+  const [isModelLoaded, setIsModelLoaded] = useState(false);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const modelRef = useRef<HTMLElement | null>(null);
   const tiltRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    setResolvedSrc(requestedSrc);
-    setHasModelError(false);
+  const versionedSrc = withMascotVersion(resolvedSrc);
 
-    if (requestedSrc && requestedSrc !== FALLBACK_MASCOT && requestedSrc.startsWith("/")) {
-      fetch(requestedSrc, { method: "HEAD" })
-        .then((res) => {
-          if (cancelled) return;
-          const contentType = res.headers.get("content-type") || "";
-          if (!res.ok || contentType.includes("text/html")) {
-            console.warn(`[Mascot3D] ${requestedSrc} unavailable (${res.status}, ${contentType}), falling back to ${FALLBACK_MASCOT}`);
-            setResolvedSrc(FALLBACK_MASCOT);
-          }
+  // 1. Viewport observation + deferred idle load so critical page content paints first
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    let idleHandle: number | null = null;
+    let fallbackTimeout: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const activate = () => {
+      if (cancelled) return;
+      setIsVisibleInViewport(true);
+      ensureModelViewerLoaded()
+        .then(() => {
+          if (!cancelled) setViewerReady(true);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!cancelled) setHasModelError(true);
+        });
+    };
+
+    const scheduleActivation = () => {
+      if (typeof (window as any).requestIdleCallback === "function") {
+        idleHandle = (window as any).requestIdleCallback(activate, { timeout: 650 });
+      } else {
+        fallbackTimeout = setTimeout(activate, 120);
+      }
+    };
+
+    if (typeof IntersectionObserver === "undefined") {
+      scheduleActivation();
+      return () => {
+        cancelled = true;
+        if (idleHandle !== null && typeof (window as any).cancelIdleCallback === "function") {
+          (window as any).cancelIdleCallback(idleHandle);
+        }
+        if (fallbackTimeout) clearTimeout(fallbackTimeout);
+      };
     }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          scheduleActivation();
+        }
+      },
+      { rootMargin: "80px" }
+    );
+
+    observer.observe(el);
+
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+      if (idleHandle !== null && typeof (window as any).cancelIdleCallback === "function") {
+        (window as any).cancelIdleCallback(idleHandle);
+      }
+      if (fallbackTimeout) clearTimeout(fallbackTimeout);
+    };
+  }, []);
+
+  // 2. Verify model file exists at most once per session (or skip if already in SW Cache Storage)
+  useEffect(() => {
+    if (!isVisibleInViewport) return;
+    let cancelled = false;
+    setHasModelError(false);
+    setIsModelLoaded(false);
+
+    const cachedResolved = verifiedMascotSrcCache.get(requestedSrc);
+    if (cachedResolved) {
+      setResolvedSrc(cachedResolved);
+      return;
+    }
+
+    setResolvedSrc(requestedSrc);
+
+    const verifySrc = async () => {
+      if (!requestedSrc || requestedSrc === FALLBACK_MASCOT || !requestedSrc.startsWith("/")) {
+        verifiedMascotSrcCache.set(requestedSrc, requestedSrc);
+        return;
+      }
+
+      // Skip network HEAD if SW Cache Storage already holds a valid cached copy
+      try {
+        if (typeof caches !== "undefined") {
+          const cachedResp = await caches.match(withMascotVersion(requestedSrc));
+          if (cachedResp && cachedResp.ok && !(cachedResp.headers.get("content-type") || "").includes("text/html")) {
+            verifiedMascotSrcCache.set(requestedSrc, requestedSrc);
+            return;
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const res = await fetch(withMascotVersion(requestedSrc), { method: "HEAD" });
+        if (cancelled) return;
+        const contentType = res.headers.get("content-type") || "";
+        if (!res.ok || contentType.includes("text/html")) {
+          console.warn(`[Mascot3D] ${requestedSrc} unavailable (${res.status}, ${contentType}), falling back to ${FALLBACK_MASCOT}`);
+          verifiedMascotSrcCache.set(requestedSrc, FALLBACK_MASCOT);
+          setResolvedSrc(FALLBACK_MASCOT);
+        } else {
+          verifiedMascotSrcCache.set(requestedSrc, requestedSrc);
+        }
+      } catch (_) {}
+    };
+
+    verifySrc();
 
     return () => {
       cancelled = true;
     };
-  }, [requestedSrc]);
+  }, [requestedSrc, isVisibleInViewport]);
 
+  // 3. Attach interaction, animation & load listeners once model-viewer element is ready
   useEffect(() => {
-    if (hasModelError) return;
+    if (!viewerReady || hasModelError) return;
     const viewer = modelRef.current as any;
     if (!viewer) return;
 
     viewer.minimumRenderScale = 1;
 
+    const handleModelLoad = () => {
+      setIsModelLoaded(true);
+    };
+
     const handleModelError = () => {
       if (resolvedSrc !== FALLBACK_MASCOT) {
         console.warn(`[Mascot3D] Failed to load ${resolvedSrc}, falling back to ${FALLBACK_MASCOT}`);
+        verifiedMascotSrcCache.set(requestedSrc, FALLBACK_MASCOT);
         setResolvedSrc(FALLBACK_MASCOT);
       } else {
         setHasModelError(true);
       }
     };
 
+    viewer.addEventListener("load", handleModelLoad);
     viewer.addEventListener("error", handleModelError);
 
     let isInteracting = false;
@@ -336,6 +437,7 @@ export const Mascot3D: React.FC<Mascot3DProps> = ({ className = "", trackMouse =
     animationFrameId = requestAnimationFrame(animate);
 
     return () => {
+      viewer.removeEventListener("load", handleModelLoad);
       viewer.removeEventListener("error", handleModelError);
       cancelAnimationFrame(animationFrameId);
       if (interactionTimeout) clearTimeout(interactionTimeout);
@@ -350,51 +452,66 @@ export const Mascot3D: React.FC<Mascot3DProps> = ({ className = "", trackMouse =
         document.removeEventListener("mouseleave", handleMouseLeave);
       }
     };
-  }, [trackMouse, resolvedSrc, hasModelError]);
+  }, [trackMouse, versionedSrc, resolvedSrc, requestedSrc, hasModelError, viewerReady]);
 
   return (
     <div
+      ref={containerRef}
       className={`relative w-24 h-28 sm:w-28 sm:h-32 transition-transform duration-300 ease-out hover:scale-110 cursor-grab active:cursor-grabbing select-none drop-shadow-[0_12px_20px_rgba(0,0,0,0.45)] ${className}`}
     >
       <div
         ref={tiltRef}
-        className="w-full h-full origin-bottom"
+        className="w-full h-full origin-bottom relative"
         style={{ transform: "translateY(0px) rotate(0deg)" }}
       >
         {hasModelError ? (
           <img
             src="/avt_tlu%20(remove).png"
             alt="Capybara Mascot"
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-contain pointer-events-none select-none"
             draggable={false}
           />
         ) : (
-          <model-viewer
-            key={resolvedSrc}
-            ref={modelRef as any}
-            src={resolvedSrc}
-            alt="Capybara Mascot 3D"
-            loading="eager"
-            camera-controls
-            disable-zoom
-            camera-orbit="0deg 78deg 100%"
-            min-camera-orbit="-30deg 70deg 100%"
-            max-camera-orbit="30deg 85deg 100%"
-            field-of-view="28deg"
-            environment-image="neutral"
-            tone-mapping="neutral"
-            exposure="1.2"
-            shadow-intensity="1"
-            shadow-softness="0.3"
-            animation-name="idle"
-            autoplay
-            interaction-prompt="none"
-            style={{
-              width: "100%",
-              height: "100%",
-              backgroundColor: "transparent",
-            }}
-          />
+          <>
+            {!isModelLoaded && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-2 rounded-full bg-slate-200/20 dark:bg-slate-800/30 animate-pulse flex items-center justify-center pointer-events-none"
+              >
+                <div className="w-5 h-5 border-2 border-blue-400/50 border-t-transparent rounded-full animate-spin" />
+              </div>
+            )}
+            {viewerReady && isVisibleInViewport && (
+              <model-viewer
+                key={versionedSrc}
+                ref={modelRef as any}
+                src={versionedSrc}
+                alt="Capybara Mascot 3D"
+                loading="lazy"
+                camera-controls
+                disable-zoom
+                camera-orbit="0deg 78deg 100%"
+                min-camera-orbit="-30deg 70deg 100%"
+                max-camera-orbit="30deg 85deg 100%"
+                field-of-view="28deg"
+                environment-image="neutral"
+                tone-mapping="neutral"
+                exposure="1.2"
+                shadow-intensity="1"
+                shadow-softness="0.3"
+                animation-name="idle"
+                autoplay
+                interaction-prompt="none"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  backgroundColor: "transparent",
+                }}
+              />
+            )}
+          </>
         )}
       </div>
     </div>
