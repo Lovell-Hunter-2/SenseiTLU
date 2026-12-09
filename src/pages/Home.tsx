@@ -101,6 +101,7 @@ import MobileHorizontalBanner from "../components/MobileHorizontalBanner";
 import { ChristmasHeroBannerBadge } from "../components/ChristmasThemeEngine";
 import { ChristmasCardSticker, ChristmasSnowCap, SantaHatSvg } from "../components/ChristmasDecorations";
 import { useBannerConfig } from "../hooks/useBannerConfig";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 
 // Icon mapping helper
 const iconLabels: Record<string, string> = {
@@ -299,6 +300,7 @@ const emojiMap: Record<string, string> = {
 export default function Home() {
   const bannerConfig = useBannerConfig();
   const isChristmasTheme = bannerConfig.webTheme === "christmas";
+  const isLgDesktop = useMediaQuery("(min-width: 1024px)");
   const [watermarkImgFailed, setWatermarkImgFailed] = useState(false);
   const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
   const touchTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -824,7 +826,7 @@ export default function Home() {
   return (
     <div className="w-full max-w-[2000px] mx-auto flex justify-center gap-4 xl:gap-8 relative min-h-screen">
       {/* Cố định cột banner trái trong layout - chỉ hiện trên màn hình siêu rộng (màn dài >=1800px) */}
-      <SideBannerColumn side="left" className="hidden min-[1800px]:block w-40 2xl:w-48" stickyTop="top-28" />
+      <SideBannerColumn side="left" className="hidden min-[1800px]:block w-40 2xl:w-48" stickyTop="top-28" minWidthQuery="(min-width: 1800px)" />
 
       {/* Nội dung Home chính - hiển thị bình thường trên mọi màn hình thông thường */}
       <div className="flex-1 max-w-7xl min-w-0 space-y-8 relative">
@@ -845,6 +847,8 @@ export default function Home() {
           <img
             src="/avt_tlu%20(remove).png"
             alt=""
+            loading="lazy"
+            decoding="async"
             onError={() => setWatermarkImgFailed(true)}
             className={`w-[80vw] max-w-[600px] object-contain object-bottom ${
               isChristmasTheme ? "brightness-110 saturate-90" : ""
@@ -914,8 +918,8 @@ export default function Home() {
         ref={heroRef}
         className="hero relative flex items-center justify-center py-6 sm:py-12 px-4 z-30"
       >
-        {/* Left Image */}
-        {heroImages.leftUrl && (
+        {/* Left Image (only mounted on lg+ viewports to prevent hidden mobile download) */}
+        {isLgDesktop && heroImages.leftUrl && (
           <div className="hidden lg:block absolute left-8 xl:left-16 w-48 xl:w-64 z-10 animate-in fade-in zoom-in duration-700">
             {heroImages.leftLinkUrl ? (
               <a
@@ -928,6 +932,8 @@ export default function Home() {
                 <img
                   src={heroImages.leftUrl}
                   alt="Trái"
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none"
                   draggable="false"
@@ -938,6 +944,8 @@ export default function Home() {
               <img
                 src={heroImages.leftUrl}
                 alt="Trái"
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none"
                 draggable="false"
@@ -1021,8 +1029,8 @@ export default function Home() {
           <MobileHorizontalBanner className="mt-2" />
         </div>
 
-        {/* Right Image */}
-        {heroImages.rightUrl && (
+        {/* Right Image (only mounted on lg+ viewports to prevent hidden mobile download) */}
+        {isLgDesktop && heroImages.rightUrl && (
           <div className="hidden lg:block absolute right-8 xl:right-16 w-48 xl:w-64 z-10 animate-in fade-in zoom-in duration-700 delay-150">
             {heroImages.rightLinkUrl ? (
               <a
@@ -1035,6 +1043,8 @@ export default function Home() {
                 <img
                   src={heroImages.rightUrl}
                   alt="Phải"
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none"
                   draggable="false"
@@ -1045,6 +1055,8 @@ export default function Home() {
               <img
                 src={heroImages.rightUrl}
                 alt="Phải"
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none"
                 draggable="false"
@@ -1646,7 +1658,7 @@ export default function Home() {
       </div>
 
       {/* Cố định cột banner phải trong layout - chỉ hiện trên màn hình siêu rộng (màn dài >=1800px) */}
-      <SideBannerColumn side="right" className="hidden min-[1800px]:block w-40 2xl:w-48" stickyTop="top-28" />
+      <SideBannerColumn side="right" className="hidden min-[1800px]:block w-40 2xl:w-48" stickyTop="top-28" minWidthQuery="(min-width: 1800px)" />
     </div>
   );
 }
