@@ -46,6 +46,8 @@ export default function DonateModal({ isOpen, onClose }: DonateModalProps) {
                <img 
                  src={qrCodeImage} 
                  alt="Mã QR Donate" 
+                 loading="lazy"
+                 decoding="async"
                  className="w-full h-auto max-h-[40vh] rounded-lg object-contain"
                />
             </div>
