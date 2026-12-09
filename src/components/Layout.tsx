@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, Suspense, lazy } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   Moon,
@@ -19,32 +19,34 @@ import {
 } from "lucide-react";
 import { useTheme } from "../contexts/ThemeContext";
 import { useAuth } from "../contexts/AuthContext";
-import DonateModal from "./DonateModal";
 import {
   AIAssistantWidget,
   toggleAIAssistant,
   pingAIAssistant,
 } from "./AIAssistantWidget";
-import { TextSelectionHelper } from "./TextSelectionHelper";
 import ClockWidget from "./ClockWidget";
 import { PomodoroWidget } from "./PomodoroWidget";
 import { NotificationBell } from "./NotificationBell";
-import avtTlu from "../assets/avt_tlu.jpg";
-import { InstallAppModal } from "./InstallAppModal";
 import EcosystemDropdown from "./EcosystemDropdown";
 import { AnimatedBrandLogo } from "./AnimatedBrandLogo";
 import { HEADER_NAV_ROUTES } from "./navigationConfig";
 import { MobileBottomNav } from "./MobileBottomNav";
-import Mascot3D from "./Mascot3D";
-import FloatingMascot from "./FloatingMascot";
 import { useBannerConfig } from "../hooks/useBannerConfig";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { ChristmasNavbarGarland, triggerChristmasNavbarEasterEgg } from "./ChristmasThemeEngine";
+
+const Mascot3D = lazy(() => import("./Mascot3D"));
+const FloatingMascot = lazy(() => import("./FloatingMascot"));
+const DonateModal = lazy(() => import("./DonateModal"));
+const InstallAppModal = lazy(() => import("./InstallAppModal").then((m) => ({ default: m.InstallAppModal })));
+const TextSelectionHelper = lazy(() => import("./TextSelectionHelper").then((m) => ({ default: m.TextSelectionHelper })));
 
 export default function Layout() {
   const { theme, setTheme } = useTheme();
   const { user, isAdmin, login, logout } = useAuth();
   const bannerConfig = useBannerConfig();
   const isChristmas = bannerConfig.webTheme === "christmas";
+  const isDesktop = useMediaQuery("(min-width: 768px)");
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -478,17 +480,25 @@ export default function Layout() {
         </div>
       </footer>
 
-      <DonateModal
-        isOpen={isDonateModalOpen}
-        onClose={() => setIsDonateModalOpen(false)}
-      />
-      <InstallAppModal
-        isOpen={isInstallModalOpen}
-        onClose={() => setIsInstallModalOpen(false)}
-      />
+      {isDonateModalOpen && (
+        <Suspense fallback={null}>
+          <DonateModal
+            isOpen={isDonateModalOpen}
+            onClose={() => setIsDonateModalOpen(false)}
+          />
+        </Suspense>
+      )}
+      {isInstallModalOpen && (
+        <Suspense fallback={null}>
+          <InstallAppModal
+            isOpen={isInstallModalOpen}
+            onClose={() => setIsInstallModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
-      {/* Floating Mascot & Support Button (Desktop only: hidden on mobile, placed inside Ecosystem drawer instead) */}
-      {location.pathname === "/" && (
+      {/* Floating Mascot & Support Button (Desktop only: strictly mounted only when isDesktop === true) */}
+      {location.pathname === "/" && isDesktop && (
         <div className="hidden md:flex fixed bottom-6 right-6 z-40 flex-col items-end gap-3">
           {/* Mascot Popover */}
           {showSupportPopover && (
@@ -511,7 +521,9 @@ export default function Layout() {
                 title="Cần hỗ trợ? Nhấn vào đây!"
               >
                 <div className="animate-float origin-bottom">
-                  <Mascot3D />
+                  <Suspense fallback={<div className="w-24 h-28 sm:w-28 sm:h-32" />}>
+                    <Mascot3D />
+                  </Suspense>
                 </div>
               </a>
             </div>
@@ -530,10 +542,16 @@ export default function Layout() {
         </div>
       )}
 
-      {/* Floating Mascot cho thiết bị di động (kéo thả, hít viền nam châm) */}
-      {location.pathname === "/" && <FloatingMascot />}
+      {/* Floating Mascot cho thiết bị di động (strictly mounted only when !isDesktop) */}
+      {location.pathname === "/" && !isDesktop && (
+        <Suspense fallback={null}>
+          <FloatingMascot />
+        </Suspense>
+      )}
 
-      <TextSelectionHelper />
+      <Suspense fallback={null}>
+        <TextSelectionHelper />
+      </Suspense>
       <AIAssistantWidget />
 
       {/* Mobile Bottom Navigation Bar (below 768px) */}
