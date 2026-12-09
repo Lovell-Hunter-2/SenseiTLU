@@ -1,15 +1,18 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
 import { useBannerConfig } from '../hooks/useBannerConfig';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 
 interface MobileHorizontalBannerProps {
   className?: string;
 }
 
 export default function MobileHorizontalBanner({ className = '' }: MobileHorizontalBannerProps) {
+  const isMobileViewport = useMediaQuery('(max-width: 767.98px)');
   const config = useBannerConfig();
 
-  if (!config.mobileBannerUrl) return null;
+  // Never mount or download mobile-only banner image on desktop screens
+  if (!isMobileViewport || !config.mobileBannerUrl) return null;
 
   const content = (
     <div className="relative w-full rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800/80 bg-slate-900/50 shadow-md group">
@@ -20,6 +23,8 @@ export default function MobileHorizontalBanner({ className = '' }: MobileHorizon
         <img
           src={config.mobileBannerUrl}
           alt="Quảng cáo"
+          loading="lazy"
+          decoding="async"
           className="w-full h-auto max-h-32 object-cover object-center transition-transform duration-300 group-hover:scale-[1.01]"
           referrerPolicy="no-referrer"
         />
