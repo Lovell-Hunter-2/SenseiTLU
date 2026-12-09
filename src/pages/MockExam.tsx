@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import { logActivityEvent } from '../useActivityLogger';
 import ThemeEffects from '../components/ThemeEffects';
 import { getCachedData, setCachedData, CacheTTL } from '../services/cacheService';
