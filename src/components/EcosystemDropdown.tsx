@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronDown, Globe } from 'lucide-react';
-import { ECOSYSTEM_ICONS, ECOSYSTEM_COLORS } from './EcosystemManagerModal';
+import { ECOSYSTEM_ICONS, ECOSYSTEM_COLORS } from '../types/ecosystem';
 import { useEcosystemApps, EcosystemAppItem } from '../hooks/useEcosystemApps';
 import { toggleAIAssistant, pingAIAssistant } from './AIAssistantWidget';
 
