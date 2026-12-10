@@ -8,61 +8,44 @@ export interface MascotOption {
   tag?: string;
 }
 
-export const DEFAULT_MAIN_MASCOT = '/capytlu_mangto.glb';
-export const MASCOT_ASSET_VERSION = '20261209';
+export const DEFAULT_MAIN_MASCOT = '/capytlu.glb';
+export const MASCOT_ASSET_VERSION = '20261210';
+
+export const MASCOT_OPTIONS: MascotOption[] = [
+  {
+    id: 'classic',
+    src: '/capytlu.glb',
+    name: 'CapyTLU Mặc Định',
+    description: 'Linh vật chính SenseiTLU (đã nén tối ưu băng thông)',
+    tag: 'Chính',
+  },
+  {
+    id: 'bow',
+    src: '/capytlu_bow.glb',
+    name: 'CapyTLU Cúi Chào',
+    description: 'Tư thế cúi đầu lễ phép (dùng cho màn hình bảo trì)',
+    tag: 'Bảo trì',
+  },
+];
+
+const ALLOWED_MASCOT_SRCS = new Set(MASCOT_OPTIONS.map((m) => m.src));
+
+export function normalizeMascotSrc(src?: string | null): string {
+  if (src && ALLOWED_MASCOT_SRCS.has(src)) {
+    return src;
+  }
+  return DEFAULT_MAIN_MASCOT;
+}
+
+export function isBuiltInMascotSrc(src?: string | null): boolean {
+  return Boolean(src && ALLOWED_MASCOT_SRCS.has(src));
+}
 
 export function withMascotVersion(src: string): string {
   if (!src || !src.startsWith('/') || src.includes('v=')) return src;
   const separator = src.includes('?') ? '&' : '?';
   return `${src}${separator}v=${MASCOT_ASSET_VERSION}`;
 }
-
-export const MASCOT_OPTIONS: MascotOption[] = [
-  {
-    id: 'mangto',
-    src: '/capytlu_mangto.glb',
-    name: 'CapyTLU Măng Tô',
-    description: 'Khoác áo măng tô mùa đông ấm áp (tạm đặt mặc định)',
-    tag: 'Mới',
-  },
-  {
-    id: 'classic',
-    src: '/capytlu.glb',
-    name: 'CapyTLU Bản Gốc',
-    description: 'Phiên bản đội bánh ChocoPie truyền thống SenseiTLU',
-    tag: 'Gốc',
-  },
-  {
-    id: 'hello',
-    src: '/capytlu_hello.glb',
-    name: 'CapyTLU Chào Hỏi',
-    description: 'Tư thế vẫy tay thân thiện chào đón sinh viên',
-  },
-  {
-    id: 'think',
-    src: '/capytlu_think.glb',
-    name: 'CapyTLU Suy Nghĩ',
-    description: 'Dáng vẻ chăm chú giải đề và ôn tập cuối kỳ',
-  },
-  {
-    id: 'bow',
-    src: '/capytlu_bow.glb',
-    name: 'CapyTLU Cúi Chào',
-    description: 'Tư thế cúi đầu lễ phép (đang dùng ở màn bảo trì)',
-  },
-  {
-    id: 'left',
-    src: '/capytlu_left.glb',
-    name: 'CapyTLU Nhìn Trái',
-    description: 'Góc nghiêng hướng nhìn về phía nội dung bên trái',
-  },
-  {
-    id: 'right',
-    src: '/capytlu_right.glb',
-    name: 'CapyTLU Nhìn Phải',
-    description: 'Góc nghiêng hướng nhìn về phía nội dung bên phải',
-  },
-];
 
 export interface BannerConfig {
   // 0. Giao diện Web & Mascot chính (Admin đồng bộ toàn web)
