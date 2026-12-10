@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useBannerConfig } from "../hooks/useBannerConfig";
-import { DEFAULT_MAIN_MASCOT, withMascotVersion } from "../types/banner";
+import { isBuiltInMascotSrc, normalizeMascotSrc, withMascotVersion } from "../types/banner";
 import { ensureModelViewerLoaded } from "../utils/modelViewerLoader";
 
 const FALLBACK_MASCOT = "/capytlu.glb";
@@ -88,7 +88,7 @@ function easeInOutCubic(t: number): number {
 
 export const Mascot3D: React.FC<Mascot3DProps> = ({ className = "", trackMouse = true, src }) => {
   const bannerConfig = useBannerConfig();
-  const requestedSrc = src || bannerConfig.mainMascot || DEFAULT_MAIN_MASCOT;
+  const requestedSrc = src ? normalizeMascotSrc(src) : normalizeMascotSrc(bannerConfig.mainMascot);
   const [resolvedSrc, setResolvedSrc] = useState<string>(() => verifiedMascotSrcCache.get(requestedSrc) || requestedSrc);
   const [hasModelError, setHasModelError] = useState(false);
   const [isVisibleInViewport, setIsVisibleInViewport] = useState(false);
@@ -179,7 +179,7 @@ export const Mascot3D: React.FC<Mascot3DProps> = ({ className = "", trackMouse =
     setResolvedSrc(requestedSrc);
 
     const verifySrc = async () => {
-      if (!requestedSrc || requestedSrc === FALLBACK_MASCOT || !requestedSrc.startsWith("/")) {
+      if (!requestedSrc || requestedSrc === FALLBACK_MASCOT || isBuiltInMascotSrc(requestedSrc) || !requestedSrc.startsWith("/")) {
         verifiedMascotSrcCache.set(requestedSrc, requestedSrc);
         return;
       }
