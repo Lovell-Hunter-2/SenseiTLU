@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import { BannerConfig, DEFAULT_BANNER_CONFIG, DEFAULT_MAIN_MASCOT } from '../types/banner';
+import { BannerConfig, DEFAULT_BANNER_CONFIG, normalizeMascotSrc } from '../types/banner';
 import { getCachedData, setCachedData, CacheTTL } from '../services/cacheService';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -14,7 +14,7 @@ function normalizeBannerConfig(raw?: Partial<BannerConfig> | null): BannerConfig
   return {
     ...merged,
     webTheme: merged.webTheme === 'christmas' ? 'christmas' : 'default',
-    mainMascot: merged.mainMascot || DEFAULT_MAIN_MASCOT,
+    mainMascot: normalizeMascotSrc(merged.mainMascot),
   };
 }
 
