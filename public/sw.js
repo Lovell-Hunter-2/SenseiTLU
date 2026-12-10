@@ -1,6 +1,6 @@
-const STATIC_CACHE = 'senseitlu-static-v4';
+const STATIC_CACHE = 'senseitlu-static-v5';
 const IMAGE_CACHE = 'senseitlu-images-v1';
-const GLB_CACHE = 'senseitlu-glb-v1';
+const GLB_CACHE = 'senseitlu-glb-v2';
 const DATA_CACHE = 'senseitlu-data-v1';
 
 const MAX_STATIC_ENTRIES = 90;
