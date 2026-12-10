@@ -32,6 +32,7 @@ import {
   DEFAULT_MAIN_MASCOT,
   MASCOT_OPTIONS,
   WebTheme,
+  normalizeMascotSrc,
   withMascotVersion,
 } from "../types/banner";
 
@@ -522,7 +523,7 @@ function HeroImageManagerModalContent({
   const [mascotFileMissing, setMascotFileMissing] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
 
-  const selectedMascotSrc = form.mainMascot || DEFAULT_MAIN_MASCOT;
+  const selectedMascotSrc = normalizeMascotSrc(form.mainMascot);
 
   useEffect(() => {
     if ((!isOpen && !inline) || activeTab !== 'appearance') return;
@@ -569,7 +570,7 @@ function HeroImageManagerModalContent({
               ...DEFAULT_BANNER_CONFIG,
               ...data,
               webTheme: data.webTheme === 'christmas' ? 'christmas' : 'default',
-              mainMascot: data.mainMascot || DEFAULT_MAIN_MASCOT,
+              mainMascot: normalizeMascotSrc(data.mainMascot),
               heroLeftUrl: data.heroLeftUrl || data.leftUrl || '',
               heroLeftLinkUrl: data.heroLeftLinkUrl || data.leftLinkUrl || '',
               heroRightUrl: data.heroRightUrl || data.rightUrl || '',
@@ -606,7 +607,7 @@ function HeroImageManagerModalContent({
       const payload: BannerConfig = {
         ...form,
         webTheme: form.webTheme === 'christmas' ? 'christmas' : 'default',
-        mainMascot: form.mainMascot || DEFAULT_MAIN_MASCOT,
+        mainMascot: normalizeMascotSrc(form.mainMascot),
         // Keep legacy leftUrl / rightUrl in sync with hero images
         leftUrl: form.heroLeftUrl || form.leftUrl || '',
         leftLinkUrl: form.heroLeftLinkUrl || form.leftLinkUrl || '',
@@ -700,7 +701,7 @@ function HeroImageManagerModalContent({
   };
 
   const selectedMascotObj =
-    MASCOT_OPTIONS.find((m) => m.src === (form.mainMascot || DEFAULT_MAIN_MASCOT)) ||
+    MASCOT_OPTIONS.find((m) => m.src === normalizeMascotSrc(form.mainMascot)) ||
     MASCOT_OPTIONS[0];
 
   const content = (
@@ -927,26 +928,26 @@ function HeroImageManagerModalContent({
                     Chọn Mascot 3D Chính ({MASCOT_OPTIONS.length} mẫu có sẵn)
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Áp dụng cho linh vật nổi ở góc màn hình Trang chủ (Desktop &amp; Mobile). Mặc định hiện tại là CapyTLU Măng Tô.
+                    Áp dụng cho linh vật nổi ở góc màn hình Trang chủ (Desktop &amp; Mobile). Mặc định là CapyTLU Mặc Định (đã tối ưu dung lượng dưới 1MB).
                   </p>
                 </div>
-                {(form.mainMascot || DEFAULT_MAIN_MASCOT) !== DEFAULT_MAIN_MASCOT && (
+                {normalizeMascotSrc(form.mainMascot) !== DEFAULT_MAIN_MASCOT && (
                   <button
                     type="button"
                     onClick={() => setForm((prev) => ({ ...prev, mainMascot: DEFAULT_MAIN_MASCOT }))}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Về Măng Tô (Mặc định)
+                    Về Mascot Mặc định
                   </button>
                 )}
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-                {/* 7 Mascot Selection Cards */}
+                {/* Retained Mascot Selection Cards */}
                 <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {MASCOT_OPTIONS.map((mascot) => {
-                    const isSelected = (form.mainMascot || DEFAULT_MAIN_MASCOT) === mascot.src;
+                    const isSelected = normalizeMascotSrc(form.mainMascot) === mascot.src;
                     return (
                       <button
                         key={mascot.id}
