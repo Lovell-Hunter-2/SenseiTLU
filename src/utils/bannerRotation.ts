@@ -207,21 +207,45 @@ export function useBannerRotation(
     if (items.length === 0) return 0;
     return mode === 'weighted' ? Math.max(0, pickWeightedIndex(items)) : 0;
   });
+  const [visitedIndices, setVisitedIndices] = useState<Set<number>>(() => new Set([activeIndex]));
   const [isPaused, setIsPaused] = useState(false);
 
   // Reset / re-pick when item list or mode changes
   useEffect(() => {
     if (items.length === 0) {
       setActiveIndex(0);
+      setVisitedIndices(new Set());
       return;
     }
     if (mode === 'weighted') {
-      setActiveIndex(Math.max(0, pickWeightedIndex(items)));
+      const next = Math.max(0, pickWeightedIndex(items));
+      setActiveIndex(next);
+      setVisitedIndices(new Set([next]));
     } else {
-      setActiveIndex((prev) => (prev >= items.length ? 0 : prev));
+      setActiveIndex((prev) => {
+        const clamped = prev >= items.length ? 0 : prev;
+        setVisitedIndices((old) => {
+          const filtered = new Set(Array.from(old).filter((i) => i < items.length));
+          filtered.add(clamped);
+          return filtered;
+        });
+        return clamped;
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemsSignature, mode]);
+
+  // Mark any newly active slide as visited so it stays mounted in memory across rotations
+  useEffect(() => {
+    if (items.length === 0) return;
+    const clamped = activeIndex % items.length;
+    setVisitedIndices((prev) => {
+      if (prev.has(clamped)) return prev;
+      const next = new Set(prev);
+      next.add(clamped);
+      return next;
+    });
+  }, [activeIndex, items.length]);
 
   // Auto-rotate timer when in 'auto' mode with > 1 slide
   useEffect(() => {
@@ -240,6 +264,7 @@ export function useBannerRotation(
   return {
     activeItem,
     activeIndex: safeIndex,
+    visitedIndices,
     totalCount: items.length,
     setActiveIndex,
     setIsPaused,
