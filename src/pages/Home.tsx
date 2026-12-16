@@ -864,39 +864,47 @@ export default function Home() {
             onMouseEnter={() => leftHeroBanner.setIsPaused(true)}
             onMouseLeave={() => leftHeroBanner.setIsPaused(false)}
           >
-            {leftHeroBanner.activeItem.linkUrl ? (
-              <a
-                href={leftHeroBanner.activeItem.linkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block group hover:scale-[1.02] transition-transform"
-                title="Xem liên kết tài trợ"
-              >
-                <img
-                  key={`${leftHeroBanner.activeItem.id}-${leftHeroBanner.activeIndex}`}
-                  src={leftHeroBanner.activeItem.imageUrl}
-                  alt="Trái"
-                  loading="lazy"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none animate-in fade-in duration-300"
-                  draggable="false"
-                  onContextMenu={(e) => e.preventDefault()}
-                />
-              </a>
-            ) : (
-              <img
-                key={`${leftHeroBanner.activeItem.id}-${leftHeroBanner.activeIndex}`}
-                src={leftHeroBanner.activeItem.imageUrl}
-                alt="Trái"
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none animate-in fade-in duration-300"
-                draggable="false"
-                onContextMenu={(e) => e.preventDefault()}
-              />
-            )}
+            {(() => {
+              const renderImages = () => (
+                <div className="relative w-full">
+                  {heroLeftItems.map((item, idx) => {
+                    const isActive = idx === leftHeroBanner.activeIndex;
+                    if (!isActive && !leftHeroBanner.visitedIndices.has(idx)) return null;
+                    return (
+                      <img
+                        key={item.id || idx}
+                        src={item.imageUrl}
+                        alt="Trái"
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className={
+                          isActive
+                            ? `relative z-[1] w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none transition-opacity duration-500 opacity-100 ${leftHeroBanner.activeItem?.linkUrl ? "" : "pointer-events-none"}`
+                            : "absolute inset-0 z-0 w-full h-full object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none transition-opacity duration-500 opacity-0"
+                        }
+                        draggable="false"
+                        onContextMenu={(e) => e.preventDefault()}
+                      />
+                    );
+                  })}
+                </div>
+              );
+
+              return leftHeroBanner.activeItem.linkUrl ? (
+                <a
+                  href={leftHeroBanner.activeItem.linkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block group hover:scale-[1.02] transition-transform"
+                  title="Xem liên kết tài trợ"
+                >
+                  {renderImages()}
+                </a>
+              ) : (
+                renderImages()
+              );
+            })()}
             {leftHeroBanner.totalCount > 1 && (
               <div className="mt-1.5 flex items-center justify-center gap-1">
                 {heroLeftItems.map((item, idx) => (
@@ -998,39 +1006,47 @@ export default function Home() {
             onMouseEnter={() => rightHeroBanner.setIsPaused(true)}
             onMouseLeave={() => rightHeroBanner.setIsPaused(false)}
           >
-            {rightHeroBanner.activeItem.linkUrl ? (
-              <a
-                href={rightHeroBanner.activeItem.linkUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block group hover:scale-[1.02] transition-transform"
-                title="Xem liên kết tài trợ"
-              >
-                <img
-                  key={`${rightHeroBanner.activeItem.id}-${rightHeroBanner.activeIndex}`}
-                  src={rightHeroBanner.activeItem.imageUrl}
-                  alt="Phải"
-                  loading="lazy"
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none animate-in fade-in duration-300"
-                  draggable="false"
-                  onContextMenu={(e) => e.preventDefault()}
-                />
-              </a>
-            ) : (
-              <img
-                key={`${rightHeroBanner.activeItem.id}-${rightHeroBanner.activeIndex}`}
-                src={rightHeroBanner.activeItem.imageUrl}
-                alt="Phải"
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none animate-in fade-in duration-300"
-                draggable="false"
-                onContextMenu={(e) => e.preventDefault()}
-              />
-            )}
+            {(() => {
+              const renderImages = () => (
+                <div className="relative w-full">
+                  {heroRightItems.map((item, idx) => {
+                    const isActive = idx === rightHeroBanner.activeIndex;
+                    if (!isActive && !rightHeroBanner.visitedIndices.has(idx)) return null;
+                    return (
+                      <img
+                        key={item.id || idx}
+                        src={item.imageUrl}
+                        alt="Phải"
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className={
+                          isActive
+                            ? `relative z-[1] w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none transition-opacity duration-500 opacity-100 ${rightHeroBanner.activeItem?.linkUrl ? "" : "pointer-events-none"}`
+                            : "absolute inset-0 z-0 w-full h-full object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none transition-opacity duration-500 opacity-0"
+                        }
+                        draggable="false"
+                        onContextMenu={(e) => e.preventDefault()}
+                      />
+                    );
+                  })}
+                </div>
+              );
+
+              return rightHeroBanner.activeItem.linkUrl ? (
+                <a
+                  href={rightHeroBanner.activeItem.linkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block group hover:scale-[1.02] transition-transform"
+                  title="Xem liên kết tài trợ"
+                >
+                  {renderImages()}
+                </a>
+              ) : (
+                renderImages()
+              );
+            })()}
             {rightHeroBanner.totalCount > 1 && (
               <div className="mt-1.5 flex items-center justify-center gap-1">
                 {heroRightItems.map((item, idx) => (
