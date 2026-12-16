@@ -37,6 +37,7 @@ import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google';
 import {
   BannerConfig,
   BannerRotateMode,
+  BannerShardKey,
   BannerSlideItem,
   DEFAULT_BANNER_CONFIG,
   DEFAULT_MAIN_MASCOT,
@@ -47,11 +48,73 @@ import {
   withMascotVersion,
 } from "../types/banner";
 import {
+  BANNER_SHARD_DOC_IDS,
+  BANNER_SHARD_KEYS,
   createBannerSlideId,
+  estimateJsonBytes,
+  hydrateBannerShards,
   normalizeEditableBannerItems,
   pickNextPopupIndex,
   useBannerRotation,
 } from "../utils/bannerRotation";
+
+const SHARD_THRESHOLD_BYTES = 780 * 1024;
+const DOC_HARD_LIMIT_BYTES = 950 * 1024;
+
+const SHARD_LABELS: Record<BannerShardKey, string> = {
+  sides: 'Banner Dọc 2 Bên Lề',
+  hero: 'Ảnh Trang Chủ (Hero)',
+  mobile: 'Banner Điện Thoại (Ngang)',
+  popup: 'Quảng Cáo Pop-up',
+};
+
+const SHARD_FIELD_MAP: Record<BannerShardKey, (keyof BannerConfig)[]> = {
+  sides: [
+    'sideLeftItems',
+    'sideLeftRotateMode',
+    'sideLeftRotateSeconds',
+    'sideLeftUrl',
+    'sideLeftLinkUrl',
+    'sideRightItems',
+    'sideRightRotateMode',
+    'sideRightRotateSeconds',
+    'sideRightUrl',
+    'sideRightLinkUrl',
+  ],
+  hero: [
+    'heroLeftItems',
+    'heroLeftRotateMode',
+    'heroLeftRotateSeconds',
+    'heroLeftUrl',
+    'heroLeftLinkUrl',
+    'leftUrl',
+    'leftLinkUrl',
+    'heroRightItems',
+    'heroRightRotateMode',
+    'heroRightRotateSeconds',
+    'heroRightUrl',
+    'heroRightLinkUrl',
+    'rightUrl',
+    'rightLinkUrl',
+  ],
+  mobile: [
+    'mobileBannerItems',
+    'mobileBannerRotateMode',
+    'mobileBannerRotateSeconds',
+    'mobileBannerUrl',
+    'mobileBannerLinkUrl',
+  ],
+  popup: [
+    'popupEnabled',
+    'popupTitle',
+    'popupItems',
+    'popupSwitchMode',
+    'popupImageUrl',
+    'popupLinkUrl',
+    'popupTriggerType',
+    'popupFrequency',
+  ],
+};
 
 const CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID || "";
 
@@ -1314,7 +1377,7 @@ function HeroImageManagerModalContent({
       return Number.isFinite(n) && n >= 2 ? Math.min(300, Math.round(n)) : 5;
     };
 
-    return {
+    const cleanResult: BannerConfig = {
       ...source,
       webTheme: source.webTheme === 'christmas' ? 'christmas' : 'default',
       mainMascot: normalizeMascotSrc(source.mainMascot),
@@ -1358,6 +1421,9 @@ function HeroImageManagerModalContent({
       popupImageUrl,
       popupLinkUrl,
     };
+    delete cleanResult.updatedAt;
+    delete cleanResult.bannerShards;
+    return cleanResult;
   };
 
   useEffect(() => {
@@ -1367,7 +1433,8 @@ function HeroImageManagerModalContent({
           const docRef = doc(db, "settings", "heroImages");
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
-            const data = docSnap.data() as Partial<BannerConfig>;
+            const rawDoc = docSnap.data() as Partial<BannerConfig>;
+            const data = await hydrateBannerShards(db, rawDoc);
             const rawHeroLeftUrl = data.heroLeftUrl || data.leftUrl || '';
             const rawHeroLeftLinkUrl = data.heroLeftLinkUrl || data.leftLinkUrl || '';
             const rawHeroRightUrl = data.heroRightUrl || data.rightUrl || '';
@@ -1472,15 +1539,69 @@ function HeroImageManagerModalContent({
     }
   }, [isOpen, inline]);
 
-  const estimatedBytes = useMemo(() => {
-    try {
-      const normalized = buildSavePayload(form);
-      return new Blob([JSON.stringify(normalized)]).size;
-    } catch {
-      return 0;
+  const shardPlan = useMemo(() => {
+    const cleanBase = buildSavePayload(form);
+    const totalBytes = estimateJsonBytes(cleanBase);
+
+    const shardPayloads: Record<BannerShardKey, Partial<BannerConfig>> = {
+      sides: {},
+      hero: {},
+      mobile: {},
+      popup: {},
+    };
+    const shardBytes: Record<BannerShardKey, number> = {
+      sides: 0,
+      hero: 0,
+      mobile: 0,
+      popup: 0,
+    };
+
+    for (const key of BANNER_SHARD_KEYS) {
+      const part: Partial<BannerConfig> = {};
+      for (const field of SHARD_FIELD_MAP[key]) {
+        (part as any)[field] = (cleanBase as any)[field];
+      }
+      shardPayloads[key] = part;
+      shardBytes[key] = estimateJsonBytes(part);
     }
+
+    const shardsToUse: BannerShardKey[] = [];
+    const mainDocPayload: BannerConfig = { ...cleanBase, bannerShards: [] };
+
+    if (totalBytes > SHARD_THRESHOLD_BYTES) {
+      const sortedBySize = [...BANNER_SHARD_KEYS].sort((a, b) => shardBytes[b] - shardBytes[a]);
+      for (const key of sortedBySize) {
+        if (estimateJsonBytes(mainDocPayload) <= SHARD_THRESHOLD_BYTES) break;
+        shardsToUse.push(key);
+        for (const field of SHARD_FIELD_MAP[key]) {
+          (mainDocPayload as any)[field] = (DEFAULT_BANNER_CONFIG as any)[field];
+        }
+        mainDocPayload.bannerShards = [...shardsToUse];
+      }
+    }
+
+    const mainDocBytes = estimateJsonBytes(mainDocPayload);
+    const oversizedShards = shardsToUse
+      .filter((key) => shardBytes[key] > DOC_HARD_LIMIT_BYTES)
+      .map((key) => ({
+        key,
+        label: SHARD_LABELS[key],
+        kb: Math.round(shardBytes[key] / 1024),
+      }));
+
+    return {
+      cleanBase,
+      totalBytes,
+      totalKB: Math.round(totalBytes / 1024),
+      shardsToUse,
+      shardPayloads,
+      shardBytes,
+      mainDocPayload,
+      mainDocBytes,
+      mainDocKB: Math.round(mainDocBytes / 1024),
+      oversizedShards,
+    };
   }, [form]);
-  const estimatedKB = Math.round(estimatedBytes / 1024);
 
   const base64SlideCount = useMemo(() => {
     const allLists = [
@@ -1498,10 +1619,19 @@ function HeroImageManagerModalContent({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (estimatedBytes > 950 * 1024) {
+    if (shardPlan.oversizedShards.length > 0) {
+      const first = shardPlan.oversizedShards[0];
       setSaveFeedback({
         type: 'error',
-        message: `Tổng dung lượng lưu Firestore đang là ${estimatedKB} KB (vượt giới hạn 950 KB/document). Hãy thay các ảnh tải trực tiếp từ máy bằng link URL ngoài (Google Drive, ImgBB, Cloudinary...) để dung lượng Firestore gần như 0 KB và không tốn băng thông Vercel.`,
+        message: `Mục "${first.label}" đang nặng ${first.kb} KB (vượt giới hạn 950 KB của riêng 1 khu vực). Hãy bớt ảnh tải trực tiếp trong mục này hoặc dùng link ngoài (Google Drive / ImgBB / Cloudinary).`,
+      });
+      return;
+    }
+
+    if (shardPlan.mainDocBytes > DOC_HARD_LIMIT_BYTES) {
+      setSaveFeedback({
+        type: 'error',
+        message: `Cấu hình chính đang là ${shardPlan.mainDocKB} KB (vượt 950 KB). Vui lòng giảm bớt dung lượng ảnh trực tiếp.`,
       });
       return;
     }
@@ -1509,24 +1639,47 @@ function HeroImageManagerModalContent({
     setSaving(true);
     setSaveFeedback(null);
     try {
-      const cleanBase = buildSavePayload(form);
-      const payload: BannerConfig = {
-        ...cleanBase,
-        updatedAt: serverTimestamp(),
-      };
+      const { cleanBase, shardsToUse, shardPayloads, mainDocPayload } = shardPlan;
 
-      await setDoc(doc(db, "settings", "heroImages"), payload, { merge: true });
+      const writeTasks: Promise<void>[] = [
+        setDoc(
+          doc(db, "settings", "heroImages"),
+          {
+            ...mainDocPayload,
+            bannerShards: shardsToUse,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ),
+      ];
+
+      for (const key of shardsToUse) {
+        writeTasks.push(
+          setDoc(
+            doc(db, "settings", BANNER_SHARD_DOC_IDS[key]),
+            {
+              ...shardPayloads[key],
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          )
+        );
+      }
+
+      await Promise.all(writeTasks);
 
       // Update form cleanly with sanitized arrays
       setForm((prev) => ({
         ...prev,
         ...cleanBase,
+        bannerShards: shardsToUse,
         updatedAt: undefined,
       }));
 
       // Instantly update cache and dispatch live event across all open windows/tabs
       const broadcastPayload: BannerConfig = {
         ...cleanBase,
+        bannerShards: shardsToUse,
         updatedAt: Date.now(),
       };
       setCachedData("hero_images_settings", broadcastPayload, CacheTTL.LONG);
@@ -1542,7 +1695,10 @@ function HeroImageManagerModalContent({
       } else {
         setSaveFeedback({
           type: 'success',
-          message: 'Đã lưu cấu hình Giao diện web, Mascot 3D & Banner đa luân chuyển thành công! Mọi thay đổi áp dụng ngay lập tức.',
+          message:
+            shardsToUse.length > 0
+              ? `Đã lưu cấu hình thành công (tự động tách ${shardsToUse.length} khu vực banner để vượt giới hạn 950 KB)!`
+              : 'Đã lưu cấu hình Giao diện web, Mascot 3D & Banner đa luân chuyển thành công! Mọi thay đổi áp dụng ngay lập tức.',
         });
       }
     } catch (error: any) {
@@ -2494,29 +2650,46 @@ function HeroImageManagerModalContent({
           </div>
         )}
 
-        {/* Real-time notice & Firestore Document Size Indicator */}
+        {/* Real-time notice & Firestore Sharding / Transfer Indicator */}
         <div className="space-y-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 text-xs text-blue-700 dark:text-blue-300">
             <span>
               <strong>Cập nhật tức thì:</strong> Mọi cài đặt giao diện, mascot 3D, banner và popup tại đây sẽ đồng bộ ngay lập tức lên toàn web mà <em>không cần bấm Đồng bộ hay Deploy</em>.
             </span>
-            <span
-              className={`font-mono font-bold shrink-0 px-2 py-0.5 rounded-md border ${
-                estimatedBytes > 850 * 1024
-                  ? 'bg-red-500/15 border-red-500/40 text-red-500'
-                  : estimatedBytes > 550 * 1024
-                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-500'
-                  : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-              }`}
-              title="Giới hạn lưu trữ tối đa của 1 document Firestore là ~950 KB (không tính vào Vercel Transfer)"
-            >
-              Firestore Doc: {estimatedKB} KB / 950 KB
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <span
+                className="font-mono font-bold px-2 py-0.5 rounded-md border bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+                title="Banner lưu trên Firestore hoặc URL ngoài không đi qua server Vercel"
+              >
+                Vercel Transfer: 0 KB
+              </span>
+              <span
+                className={`font-mono font-bold px-2 py-0.5 rounded-md border ${
+                  shardPlan.oversizedShards.length > 0 || shardPlan.mainDocBytes > DOC_HARD_LIMIT_BYTES
+                    ? 'bg-red-500/15 border-red-500/40 text-red-500'
+                    : shardPlan.shardsToUse.length > 0
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-600 dark:text-amber-400'
+                    : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                }`}
+                title="Hệ thống tự động tách document theo từng tab nếu tổng cấu hình vượt 780 KB (tối đa 950 KB mỗi khu vực)"
+              >
+                {shardPlan.shardsToUse.length > 0
+                  ? `Tách ${shardPlan.shardsToUse.length} vùng · Tổng ${shardPlan.totalKB} KB`
+                  : `Firestore: ${shardPlan.totalKB} KB / 950 KB`}
+              </span>
+            </div>
           </div>
 
-          {base64SlideCount > 0 && (
-            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
-              💡 Đang có <strong>{base64SlideCount} ảnh</strong> tải trực tiếp từ máy (lưu dạng text vào Firestore nên tốn dung lượng trong ngưỡng 950 KB ở trên). Nếu gắn nhiều banner xoay vòng, khuyên dùng nút <strong>Drive</strong> hoặc dán URL ảnh (ImgBB / Cloudinary...) để Firestore gần như <strong>0 KB</strong> và <strong>không tốn Vercel Data Transfer</strong>.
+          {(base64SlideCount > 0 || shardPlan.shardsToUse.length > 0) && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed space-y-1">
+              <div>
+                💡 Đang có <strong>{base64SlideCount} ảnh</strong> tải trực tiếp từ máy ({shardPlan.totalKB} KB) — <strong>không tốn Vercel Fast Data Transfer (0 KB)</strong> nhưng sẽ tính vào băng thông <strong>Firestore Network Egress</strong> (Free 10 GB/tháng): ước tính ~<strong>{((shardPlan.totalBytes * 1000) / (1024 * 1024 * 1024)).toFixed(2)} GB</strong> cho mỗi 1.000 lượt khách tải mới (đã cache 1 giờ/lần).
+              </div>
+              {shardPlan.shardsToUse.length > 0 && (
+                <div>
+                  📦 Vì tổng dữ liệu vượt 780 KB, hệ thống đã <strong>tự động chia nhỏ</strong> sang {shardPlan.shardsToUse.length} khu vực riêng (mỗi khu vực chứa tối đa 950 KB) để lưu mượt mà. Nếu gắn thêm nhiều ảnh hơn nữa, hãy ưu tiên dùng <strong>Drive</strong> hoặc dán <strong>link ảnh ngoài (ImgBB / Cloudinary...)</strong> để Firestore chỉ tốn ~2–5 KB.
+                </div>
+              )}
             </div>
           )}
         </div>
