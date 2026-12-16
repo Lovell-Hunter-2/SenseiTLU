@@ -9,12 +9,50 @@ const CACHE_KEY = 'sensei_banner_config_v2';
 const THROTTLE_MS = 60 * 60 * 1000; // 1 hour per session
 let inflightStudentFetch: Promise<BannerConfig | null> | null = null;
 
+function sanitizeItems(raw?: any): BannerConfig['sideLeftItems'] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item) => item && typeof item === 'object')
+    .map((item, idx) => ({
+      id: typeof item.id === 'string' && item.id ? item.id : `item_${idx}`,
+      imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : '',
+      linkUrl: typeof item.linkUrl === 'string' ? item.linkUrl : '',
+      weight:
+        typeof item.weight === 'number' && !Number.isNaN(item.weight)
+          ? Math.max(0, Math.min(100, item.weight))
+          : undefined,
+      title: typeof item.title === 'string' ? item.title : '',
+    }));
+}
+
+function normalizeSeconds(val: any, fallback = 5): number {
+  const num = Number(val);
+  return Number.isFinite(num) && num >= 2 ? Math.min(300, Math.round(num)) : fallback;
+}
+
 function normalizeBannerConfig(raw?: Partial<BannerConfig> | null): BannerConfig {
   const merged = { ...DEFAULT_BANNER_CONFIG, ...(raw || {}) };
   return {
     ...merged,
     webTheme: merged.webTheme === 'christmas' ? 'christmas' : 'default',
     mainMascot: normalizeMascotSrc(merged.mainMascot),
+    heroLeftItems: sanitizeItems(merged.heroLeftItems),
+    heroLeftRotateMode: merged.heroLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+    heroLeftRotateSeconds: normalizeSeconds(merged.heroLeftRotateSeconds, 5),
+    heroRightItems: sanitizeItems(merged.heroRightItems),
+    heroRightRotateMode: merged.heroRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+    heroRightRotateSeconds: normalizeSeconds(merged.heroRightRotateSeconds, 5),
+    sideLeftItems: sanitizeItems(merged.sideLeftItems),
+    sideLeftRotateMode: merged.sideLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+    sideLeftRotateSeconds: normalizeSeconds(merged.sideLeftRotateSeconds, 5),
+    sideRightItems: sanitizeItems(merged.sideRightItems),
+    sideRightRotateMode: merged.sideRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+    sideRightRotateSeconds: normalizeSeconds(merged.sideRightRotateSeconds, 5),
+    mobileBannerItems: sanitizeItems(merged.mobileBannerItems),
+    mobileBannerRotateMode: merged.mobileBannerRotateMode === 'weighted' ? 'weighted' : 'auto',
+    mobileBannerRotateSeconds: normalizeSeconds(merged.mobileBannerRotateSeconds, 5),
+    popupItems: sanitizeItems(merged.popupItems),
+    popupSwitchMode: merged.popupSwitchMode === 'sequential' ? 'sequential' : 'weighted',
   };
 }
 
