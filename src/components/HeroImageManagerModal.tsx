@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { ensureModelViewerLoaded } from "../utils/modelViewerLoader";
 import { 
   X, 
@@ -20,7 +20,15 @@ import {
   Snowflake,
   RotateCcw,
   Check,
-  AlertCircle
+  AlertCircle,
+  Plus,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  Percent,
+  RefreshCw,
+  Shuffle,
+  ListOrdered
 } from "lucide-react";
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
@@ -28,13 +36,22 @@ import { setCachedData, CacheTTL } from "../services/cacheService";
 import { GoogleOAuthProvider, useGoogleLogin } from '@react-oauth/google';
 import {
   BannerConfig,
+  BannerRotateMode,
+  BannerSlideItem,
   DEFAULT_BANNER_CONFIG,
   DEFAULT_MAIN_MASCOT,
   MASCOT_OPTIONS,
+  PopupSwitchMode,
   WebTheme,
   normalizeMascotSrc,
   withMascotVersion,
 } from "../types/banner";
+import {
+  createBannerSlideId,
+  normalizeEditableBannerItems,
+  pickNextPopupIndex,
+  useBannerRotation,
+} from "../utils/bannerRotation";
 
 const CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID || "";
 
@@ -104,282 +121,427 @@ const DrivePicker = ({ onPick }: { onPick: (url: string) => void }) => {
    ========================================================================= */
 
 // 1. Desktop Subject Detail Skyscraper Preview
-const SidesLivePreview = ({ leftUrl, rightUrl }: { leftUrl?: string; rightUrl?: string }) => (
-  <div className="w-full rounded-2xl bg-slate-950 border border-slate-800/90 overflow-hidden shadow-2xl p-3 text-slate-100 select-none">
-    {/* Browser Bar */}
-    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 text-[10px] text-slate-400">
-      <div className="flex items-center gap-1.5">
-        <span className="w-2 h-2 rounded-full bg-red-500/80" />
-        <span className="w-2 h-2 rounded-full bg-yellow-500/80" />
-        <span className="w-2 h-2 rounded-full bg-green-500/80" />
-        <span className="ml-2 font-mono text-slate-500 text-[9px]">senseitlu.edu.vn/subject/tieng-anh</span>
-      </div>
-      <span className="text-[10px] text-blue-400 font-semibold flex items-center gap-1">
-        <Monitor className="w-3 h-3" /> Màn hình máy tính (Môn học)
-      </span>
-    </div>
-
-    {/* Top Navbar */}
-    <div className="flex items-center justify-between py-1 px-2 mb-2.5 bg-slate-900/80 rounded-lg text-[9px] text-slate-400 border border-slate-800/60">
-      <div className="flex items-center gap-2 font-bold text-white">
-        <span className="text-blue-400">🎓</span> SenseiTLU
-        <span className="font-normal text-slate-400 ml-1">Trang chủ</span>
-        <span className="font-normal text-slate-400">Blog</span>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <span className="bg-slate-800 px-1.5 py-0.5 rounded text-[8px] text-amber-300">22:00</span>
-        <div className="w-4 h-4 rounded-full bg-blue-500 text-[8px] text-center font-bold text-white leading-4">A</div>
-      </div>
-    </div>
-
-    {/* 3-Column Layout: Left Skyscraper - Content Center - Right Skyscraper */}
-    <div className="flex justify-between items-start gap-2 min-h-[175px]">
-      {/* Left Skyscraper Column */}
-      <div className="w-16 shrink-0 flex flex-col items-center">
-        {leftUrl ? (
-          <div className="w-full rounded-lg overflow-hidden border border-blue-500/50 shadow-lg bg-slate-900">
-            <img src={leftUrl} alt="Banner trái" className="w-full h-36 object-contain object-top" />
-          </div>
-        ) : (
-          <div className="w-full h-36 border border-dashed border-slate-800 rounded-lg flex items-center justify-center p-1 text-center bg-slate-900/30">
-            <span className="text-[7.5px] text-slate-600 font-medium leading-tight">Chưa đặt banner trái</span>
-          </div>
-        )}
-      </div>
-
-      {/* Middle Content */}
-      <div className="flex-1 max-w-[280px] mx-auto text-center space-y-1 py-0.5">
-        <div className="inline-flex items-center gap-1 text-[11px] font-bold text-white">
-          <span>📘 Tiếng Anh đầu ra</span>
-        </div>
-        <div className="w-fit mx-auto px-2 py-0.5 rounded-full bg-blue-950/60 border border-blue-800/40 text-[7px] text-blue-300">
-          Lượt truy cập: Hôm nay: 5 • Tổng: 420
-        </div>
-        <div className="w-44 mx-auto py-1 px-2 rounded-full bg-slate-900 border border-slate-800 text-[8px] text-slate-500 text-left truncate">
-          🔍 Tìm kiếm môn học khác...
-        </div>
-
-        {/* Action bar & Cards */}
-        <div className="text-left pt-1">
-          <span className="text-[8px] font-bold uppercase text-slate-400 tracking-wider">Tài liệu môn học</span>
-          <div className="grid grid-cols-2 gap-1 mt-1">
-            <div className="p-1.5 rounded-md bg-slate-900/90 border border-slate-800 text-[7px]">
-              <span className="block font-semibold text-slate-200 truncate">Destination B1</span>
-              <div className="mt-1 bg-blue-600 text-white rounded text-[7px] px-1 py-0.5 w-fit">Xem tài liệu</div>
-            </div>
-            <div className="p-1.5 rounded-md bg-slate-900/90 border border-slate-800 text-[7px]">
-              <span className="block font-semibold text-slate-200 truncate">English Vocab</span>
-              <div className="mt-1 bg-blue-600 text-white rounded text-[7px] px-1 py-0.5 w-fit">Xem tài liệu</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Right Skyscraper Column */}
-      <div className="w-16 shrink-0 flex flex-col items-center">
-        {rightUrl ? (
-          <div className="w-full rounded-lg overflow-hidden border border-blue-500/50 shadow-lg bg-slate-900">
-            <img src={rightUrl} alt="Banner phải" className="w-full h-36 object-contain object-top" />
-          </div>
-        ) : (
-          <div className="w-full h-36 border border-dashed border-slate-800 rounded-lg flex items-center justify-center p-1 text-center bg-slate-900/30">
-            <span className="text-[7.5px] text-slate-600 font-medium leading-tight">Chưa đặt banner phải</span>
-          </div>
-        )}
-      </div>
-    </div>
-  </div>
-);
-
-// 2. Desktop Home Hero Preview
-const HeroLivePreview = ({ leftUrl, rightUrl }: { leftUrl?: string; rightUrl?: string }) => (
-  <div className="w-full rounded-2xl bg-slate-950 border border-slate-800/90 overflow-hidden shadow-2xl p-3 text-slate-100 select-none">
-    {/* Browser Bar */}
-    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 text-[10px] text-slate-400">
-      <div className="flex items-center gap-1.5">
-        <span className="w-2 h-2 rounded-full bg-red-500/80" />
-        <span className="w-2 h-2 rounded-full bg-yellow-500/80" />
-        <span className="w-2 h-2 rounded-full bg-green-500/80" />
-        <span className="ml-2 font-mono text-slate-500 text-[9px]">senseitlu.edu.vn</span>
-      </div>
-      <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
-        <Monitor className="w-3 h-3" /> Trang chủ máy tính (Hero)
-      </span>
-    </div>
-
-    {/* Top Navbar */}
-    <div className="flex items-center justify-between py-1 px-2 mb-2 bg-slate-900/80 rounded-lg text-[9px] text-slate-400 border border-slate-800/60">
-      <div className="flex items-center gap-2 font-bold text-white">
-        <span className="text-blue-400">🎓</span> SenseiTLU
-        <span className="font-normal text-blue-400 ml-1">Trang chủ</span>
-        <span className="font-normal text-slate-400">Blog</span>
-      </div>
-      <div className="w-4 h-4 rounded-full bg-blue-500 text-[8px] text-center font-bold text-white leading-4">A</div>
-    </div>
-
-    {/* Hero Section with left & right images flanking search */}
-    <div className="relative flex items-center justify-between gap-2 py-3 px-2 bg-slate-900/40 rounded-xl min-h-[125px]">
-      {/* Left Hero Image */}
-      <div className="w-20 shrink-0 flex items-center justify-center">
-        {leftUrl ? (
-          <img src={leftUrl} alt="Hero Trái" className="max-w-full max-h-20 object-contain drop-shadow-md rounded-lg" />
-        ) : (
-          <div className="w-16 h-16 border border-dashed border-slate-800 rounded-lg flex items-center justify-center text-[7px] text-slate-600 text-center p-1 bg-slate-900/20">
-            Chưa đặt ảnh trái
-          </div>
-        )}
-      </div>
-
-      {/* Middle Hero Title & Search */}
-      <div className="flex-1 text-center space-y-1">
-        <div className="text-xs font-extrabold text-white">
-          📚 Tài liệu <span className="text-blue-400">SenseiTLU</span>
-        </div>
-        <p className="text-[8px] text-slate-400 max-w-[200px] mx-auto truncate">
-          Nền tảng chia sẻ tài liệu học tập sinh viên TLU
-        </p>
-        <div className="w-48 mx-auto py-1 px-2.5 rounded-xl bg-slate-900 border border-slate-700/80 text-[8px] text-slate-400 text-left flex items-center gap-1.5 shadow-xs">
-          <span>🔍</span> Tìm môn học...
-        </div>
-      </div>
-
-      {/* Right Hero Image */}
-      <div className="w-20 shrink-0 flex items-center justify-center">
-        {rightUrl ? (
-          <img src={rightUrl} alt="Hero Phải" className="max-w-full max-h-20 object-contain drop-shadow-md rounded-lg" />
-        ) : (
-          <div className="w-16 h-16 border border-dashed border-slate-800 rounded-lg flex items-center justify-center text-[7px] text-slate-600 text-center p-1 bg-slate-900/20">
-            Chưa đặt ảnh phải
-          </div>
-        )}
-      </div>
-    </div>
-
-    {/* Subject Cards Preview */}
-    <div className="mt-2 pt-2 border-t border-slate-900/80">
-      <span className="text-[8px] font-bold uppercase text-slate-500 tracking-wider">Danh sách môn học</span>
-      <div className="grid grid-cols-3 gap-1.5 mt-1">
-        <div className="p-1.5 rounded-md bg-slate-900 border border-slate-800 text-[7px] text-slate-300">
-          📘 English Books
-        </div>
-        <div className="p-1.5 rounded-md bg-slate-900 border border-slate-800 text-[7px] text-slate-300">
-          🌐 Tiếng Anh 1
-        </div>
-        <div className="p-1.5 rounded-md bg-slate-900 border border-slate-800 text-[7px] text-slate-300">
-          💻 Cơ sở dữ liệu
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
-// 3. Mobile Live Phone Preview
-const MobileLivePreview = ({ bannerUrl }: { bannerUrl?: string }) => (
-  <div className="w-full flex justify-center py-2 select-none">
-    <div className="w-60 bg-slate-950 border-4 border-slate-700 rounded-3xl p-3 shadow-2xl relative flex flex-col overflow-hidden text-slate-100">
-      {/* Top Phone Notch / Island */}
-      <div className="w-16 h-2.5 bg-slate-800 rounded-full mx-auto mb-2 shrink-0" />
-
-      {/* Phone Header */}
-      <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 text-[9px] text-slate-400">
-        <span className="font-bold text-white flex items-center gap-1">
-          <span className="text-blue-400">🎓</span> SenseiTLU
-        </span>
-        <span className="text-[10px]">☰</span>
-      </div>
-
-      {/* Clock widget pill */}
-      <div className="flex items-center justify-center gap-2 my-1 text-[8px] text-slate-400">
-        <span className="bg-slate-900 px-2 py-0.5 rounded-full border border-slate-800 text-amber-300">🌸 22:00</span>
-        <span className="bg-slate-900 px-2 py-0.5 rounded-full border border-slate-800">🌱 2h 40s</span>
-      </div>
-
-      {/* Title */}
-      <div className="text-center my-0.5">
-        <div className="text-[10px] font-bold text-white">📚 Tài liệu SenseiTLU</div>
-      </div>
-
-      {/* Search Input */}
-      <div className="w-full py-1 px-2 rounded-xl bg-slate-900 border border-slate-800 text-[8px] text-slate-400 text-left mb-1.5">
-        🔍 Tìm môn học...
-      </div>
-
-      {/* The Horizontal Mobile Banner */}
-      <div className="w-full my-1">
-        {bannerUrl ? (
-          <div className="w-full h-12 rounded-lg overflow-hidden border border-amber-500/50 shadow-xs bg-slate-900">
-            <img src={bannerUrl} alt="Banner ngang" className="w-full h-full object-cover" />
-          </div>
-        ) : (
-          <div className="w-full h-10 border border-dashed border-slate-800 rounded-lg flex items-center justify-center text-[7.5px] text-slate-600 bg-slate-900/30">
-            Chưa đặt banner ngang
-          </div>
-        )}
-      </div>
-
-      {/* Subject List */}
-      <div className="mt-1 space-y-1">
-        <div className="text-[7px] font-bold uppercase text-slate-500">Danh sách môn học</div>
-        <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[8px] flex justify-between items-center">
-          <span>📘 English Books</span>
-          <span className="text-[7px] text-blue-400">Xem ngay →</span>
-        </div>
-        <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[8px] flex justify-between items-center">
-          <span>🌐 Tiếng Anh đầu ra</span>
-          <span className="text-[7px] text-blue-400">Xem ngay →</span>
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
-// 4. Pop-up Live Dialog Preview (Frameless clean image with floating X)
-const PopupLivePreview = ({
-  imageUrl,
-  title,
-  enabled,
+const SidesLivePreview = ({
+  leftItems,
+  leftMode,
+  leftSeconds,
+  rightItems,
+  rightMode,
+  rightSeconds,
 }: {
-  imageUrl?: string;
-  title?: string;
-  enabled?: boolean;
-}) => (
-  <div className="w-full rounded-2xl bg-slate-950 border border-slate-800/90 p-5 relative overflow-hidden shadow-2xl min-h-[190px] flex items-center justify-center select-none">
-    {/* Dimmed mock background */}
-    <div className="w-full flex items-center justify-center">
-      {enabled && imageUrl ? (
-        <div className="relative flex flex-col items-center animate-in zoom-in-95 duration-200">
-          {/* Optional title badge if admin explicitly filled title */}
-          {title && title.trim() && (
-            <div className="mb-2 px-2.5 py-0.5 bg-slate-900 text-white rounded-full border border-slate-700 text-[9px] font-semibold flex items-center gap-1 shadow-md">
-              <span>{title}</span>
+  leftItems: BannerSlideItem[];
+  leftMode: BannerRotateMode;
+  leftSeconds: number;
+  rightItems: BannerSlideItem[];
+  rightMode: BannerRotateMode;
+  rightSeconds: number;
+}) => {
+  const validLeft = useMemo(() => leftItems.filter((i) => i.imageUrl.trim()), [leftItems]);
+  const validRight = useMemo(() => rightItems.filter((i) => i.imageUrl.trim()), [rightItems]);
+  const leftRot = useBannerRotation(validLeft, leftMode, leftSeconds);
+  const rightRot = useBannerRotation(validRight, rightMode, rightSeconds);
+
+  return (
+    <div className="w-full rounded-2xl bg-slate-950 border border-slate-800/90 overflow-hidden shadow-2xl p-3 text-slate-100 select-none">
+      {/* Browser Bar */}
+      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 text-[10px] text-slate-400">
+        <div className="flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-red-500/80" />
+          <span className="w-2 h-2 rounded-full bg-yellow-500/80" />
+          <span className="w-2 h-2 rounded-full bg-green-500/80" />
+          <span className="ml-2 font-mono text-slate-500 text-[9px]">senseitlu.edu.vn/subject/tieng-anh</span>
+        </div>
+        <span className="text-[10px] text-blue-400 font-semibold flex items-center gap-1">
+          <Monitor className="w-3 h-3" /> Màn hình máy tính (Môn học)
+        </span>
+      </div>
+
+      {/* Top Navbar */}
+      <div className="flex items-center justify-between py-1 px-2 mb-2.5 bg-slate-900/80 rounded-lg text-[9px] text-slate-400 border border-slate-800/60">
+        <div className="flex items-center gap-2 font-bold text-white">
+          <span className="text-blue-400">🎓</span> SenseiTLU
+          <span className="font-normal text-slate-400 ml-1">Trang chủ</span>
+          <span className="font-normal text-slate-400">Blog</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="bg-slate-800 px-1.5 py-0.5 rounded text-[8px] text-amber-300">22:00</span>
+          <div className="w-4 h-4 rounded-full bg-blue-500 text-[8px] text-center font-bold text-white leading-4">A</div>
+        </div>
+      </div>
+
+      {/* 3-Column Layout: Left Skyscraper - Content Center - Right Skyscraper */}
+      <div className="flex justify-between items-start gap-2 min-h-[175px]">
+        {/* Left Skyscraper Column */}
+        <div className="w-16 shrink-0 flex flex-col items-center gap-1">
+          {leftRot.activeItem?.imageUrl ? (
+            <div className="w-full rounded-lg overflow-hidden border border-blue-500/50 shadow-lg bg-slate-900">
+              <img
+                key={`${leftRot.activeItem.id}-${leftRot.activeIndex}`}
+                src={leftRot.activeItem.imageUrl}
+                alt="Banner trái"
+                className="w-full h-36 object-contain object-top animate-in fade-in duration-300"
+              />
+            </div>
+          ) : (
+            <div className="w-full h-36 border border-dashed border-slate-800 rounded-lg flex items-center justify-center p-1 text-center bg-slate-900/30">
+              <span className="text-[7.5px] text-slate-600 font-medium leading-tight">Chưa đặt banner trái</span>
             </div>
           )}
+          {validLeft.length > 1 && (
+            <span className="text-[8px] text-blue-300 font-mono">
+              {leftRot.activeIndex + 1}/{validLeft.length} · {leftMode === 'auto' ? `${leftSeconds}s` : '%'}
+            </span>
+          )}
+        </div>
 
-          {/* Clean image with floating X button on corner */}
-          <div className="relative">
-            <div className="absolute -top-2.5 -right-2.5 w-6 h-6 bg-slate-900 hover:bg-red-600 text-white rounded-full flex items-center justify-center border border-white/20 shadow-xl text-[10px] font-bold z-10">
-              ✕
-            </div>
-            <div className="w-64 max-h-48 rounded-2xl overflow-hidden shadow-2xl bg-transparent flex items-center justify-center border border-slate-700/40">
-              <img src={imageUrl} alt="Popup preview" className="w-full h-auto max-h-44 object-contain rounded-2xl" />
-            </div>
+        {/* Middle Content */}
+        <div className="flex-1 max-w-[280px] mx-auto text-center space-y-1 py-0.5">
+          <div className="inline-flex items-center gap-1 text-[11px] font-bold text-white">
+            <span>📘 Tiếng Anh đầu ra</span>
+          </div>
+          <div className="w-fit mx-auto px-2 py-0.5 rounded-full bg-blue-950/60 border border-blue-800/40 text-[7px] text-blue-300">
+            Lượt truy cập: Hôm nay: 5 • Tổng: 420
+          </div>
+          <div className="w-44 mx-auto py-1 px-2 rounded-full bg-slate-900 border border-slate-800 text-[8px] text-slate-500 text-left truncate">
+            🔍 Tìm kiếm môn học khác...
           </div>
 
-          {/* Subtle skip link underneath */}
-          <span className="mt-2 text-[10px] text-slate-400 hover:text-white underline">
-            Bỏ qua quảng cáo
-          </span>
+          {/* Action bar & Cards */}
+          <div className="text-left pt-1">
+            <span className="text-[8px] font-bold uppercase text-slate-400 tracking-wider">Tài liệu môn học</span>
+            <div className="grid grid-cols-2 gap-1 mt-1">
+              <div className="p-1.5 rounded-md bg-slate-900/90 border border-slate-800 text-[7px]">
+                <span className="block font-semibold text-slate-200 truncate">Destination B1</span>
+                <div className="mt-1 bg-blue-600 text-white rounded text-[7px] px-1 py-0.5 w-fit">Xem tài liệu</div>
+              </div>
+              <div className="p-1.5 rounded-md bg-slate-900/90 border border-slate-800 text-[7px]">
+                <span className="block font-semibold text-slate-200 truncate">English Vocab</span>
+                <div className="mt-1 bg-blue-600 text-white rounded text-[7px] px-1 py-0.5 w-fit">Xem tài liệu</div>
+              </div>
+            </div>
+          </div>
         </div>
-      ) : (
-        <div className="text-center p-5 rounded-xl border border-dashed border-slate-800 bg-slate-900/40">
-          <span className="text-xs text-slate-400 font-medium block">
-            {!enabled ? '⚠️ Pop-up hiện đang TẮT (Gạt công tắc Bật phía trên để kích hoạt)' : 'Chưa có link ảnh Pop-up'}
+
+        {/* Right Skyscraper Column */}
+        <div className="w-16 shrink-0 flex flex-col items-center gap-1">
+          {rightRot.activeItem?.imageUrl ? (
+            <div className="w-full rounded-lg overflow-hidden border border-blue-500/50 shadow-lg bg-slate-900">
+              <img
+                key={`${rightRot.activeItem.id}-${rightRot.activeIndex}`}
+                src={rightRot.activeItem.imageUrl}
+                alt="Banner phải"
+                className="w-full h-36 object-contain object-top animate-in fade-in duration-300"
+              />
+            </div>
+          ) : (
+            <div className="w-full h-36 border border-dashed border-slate-800 rounded-lg flex items-center justify-center p-1 text-center bg-slate-900/30">
+              <span className="text-[7.5px] text-slate-600 font-medium leading-tight">Chưa đặt banner phải</span>
+            </div>
+          )}
+          {validRight.length > 1 && (
+            <span className="text-[8px] text-indigo-300 font-mono">
+              {rightRot.activeIndex + 1}/{validRight.length} · {rightMode === 'auto' ? `${rightSeconds}s` : '%'}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 2. Desktop Home Hero Preview
+const HeroLivePreview = ({
+  leftItems,
+  leftMode,
+  leftSeconds,
+  rightItems,
+  rightMode,
+  rightSeconds,
+}: {
+  leftItems: BannerSlideItem[];
+  leftMode: BannerRotateMode;
+  leftSeconds: number;
+  rightItems: BannerSlideItem[];
+  rightMode: BannerRotateMode;
+  rightSeconds: number;
+}) => {
+  const validLeft = useMemo(() => leftItems.filter((i) => i.imageUrl.trim()), [leftItems]);
+  const validRight = useMemo(() => rightItems.filter((i) => i.imageUrl.trim()), [rightItems]);
+  const leftRot = useBannerRotation(validLeft, leftMode, leftSeconds);
+  const rightRot = useBannerRotation(validRight, rightMode, rightSeconds);
+
+  return (
+    <div className="w-full rounded-2xl bg-slate-950 border border-slate-800/90 overflow-hidden shadow-2xl p-3 text-slate-100 select-none">
+      {/* Browser Bar */}
+      <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 text-[10px] text-slate-400">
+        <div className="flex items-center gap-1.5">
+          <span className="w-2 h-2 rounded-full bg-red-500/80" />
+          <span className="w-2 h-2 rounded-full bg-yellow-500/80" />
+          <span className="w-2 h-2 rounded-full bg-green-500/80" />
+          <span className="ml-2 font-mono text-slate-500 text-[9px]">senseitlu.edu.vn</span>
+        </div>
+        <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+          <Monitor className="w-3 h-3" /> Trang chủ máy tính (Hero)
+        </span>
+      </div>
+
+      {/* Top Navbar */}
+      <div className="flex items-center justify-between py-1 px-2 mb-2 bg-slate-900/80 rounded-lg text-[9px] text-slate-400 border border-slate-800/60">
+        <div className="flex items-center gap-2 font-bold text-white">
+          <span className="text-blue-400">🎓</span> SenseiTLU
+          <span className="font-normal text-blue-400 ml-1">Trang chủ</span>
+          <span className="font-normal text-slate-400">Blog</span>
+        </div>
+        <div className="w-4 h-4 rounded-full bg-blue-500 text-[8px] text-center font-bold text-white leading-4">A</div>
+      </div>
+
+      {/* Hero Section with left & right images flanking search */}
+      <div className="relative flex items-center justify-between gap-2 py-3 px-2 bg-slate-900/40 rounded-xl min-h-[125px]">
+        {/* Left Hero Image */}
+        <div className="w-20 shrink-0 flex flex-col items-center justify-center gap-1">
+          {leftRot.activeItem?.imageUrl ? (
+            <img
+              key={`${leftRot.activeItem.id}-${leftRot.activeIndex}`}
+              src={leftRot.activeItem.imageUrl}
+              alt="Hero Trái"
+              className="max-w-full max-h-20 object-contain drop-shadow-md rounded-lg animate-in fade-in duration-300"
+            />
+          ) : (
+            <div className="w-16 h-16 border border-dashed border-slate-800 rounded-lg flex items-center justify-center text-[7px] text-slate-600 text-center p-1 bg-slate-900/20">
+              Chưa đặt ảnh trái
+            </div>
+          )}
+          {validLeft.length > 1 && (
+            <span className="text-[8px] text-blue-300 font-mono">
+              {leftRot.activeIndex + 1}/{validLeft.length} · {leftMode === 'auto' ? `${leftSeconds}s` : '%'}
+            </span>
+          )}
+        </div>
+
+        {/* Middle Hero Title & Search */}
+        <div className="flex-1 text-center space-y-1">
+          <div className="text-xs font-extrabold text-white">
+            📚 Tài liệu <span className="text-blue-400">SenseiTLU</span>
+          </div>
+          <p className="text-[8px] text-slate-400 max-w-[200px] mx-auto truncate">
+            Nền tảng chia sẻ tài liệu học tập sinh viên TLU
+          </p>
+          <div className="w-48 mx-auto py-1 px-2.5 rounded-xl bg-slate-900 border border-slate-700/80 text-[8px] text-slate-400 text-left flex items-center gap-1.5 shadow-xs">
+            <span>🔍</span> Tìm môn học...
+          </div>
+        </div>
+
+        {/* Right Hero Image */}
+        <div className="w-20 shrink-0 flex flex-col items-center justify-center gap-1">
+          {rightRot.activeItem?.imageUrl ? (
+            <img
+              key={`${rightRot.activeItem.id}-${rightRot.activeIndex}`}
+              src={rightRot.activeItem.imageUrl}
+              alt="Hero Phải"
+              className="max-w-full max-h-20 object-contain drop-shadow-md rounded-lg animate-in fade-in duration-300"
+            />
+          ) : (
+            <div className="w-16 h-16 border border-dashed border-slate-800 rounded-lg flex items-center justify-center text-[7px] text-slate-600 text-center p-1 bg-slate-900/20">
+              Chưa đặt ảnh phải
+            </div>
+          )}
+          {validRight.length > 1 && (
+            <span className="text-[8px] text-indigo-300 font-mono">
+              {rightRot.activeIndex + 1}/{validRight.length} · {rightMode === 'auto' ? `${rightSeconds}s` : '%'}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Subject Cards Preview */}
+      <div className="mt-2 pt-2 border-t border-slate-900/80">
+        <span className="text-[8px] font-bold uppercase text-slate-500 tracking-wider">Danh sách môn học</span>
+        <div className="grid grid-cols-3 gap-1.5 mt-1">
+          <div className="p-1.5 rounded-md bg-slate-900 border border-slate-800 text-[7px] text-slate-300">
+            📘 English Books
+          </div>
+          <div className="p-1.5 rounded-md bg-slate-900 border border-slate-800 text-[7px] text-slate-300">
+            🌐 Tiếng Anh 1
+          </div>
+          <div className="p-1.5 rounded-md bg-slate-900 border border-slate-800 text-[7px] text-slate-300">
+            💻 Cơ sở dữ liệu
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 3. Mobile Live Phone Preview
+const MobileLivePreview = ({
+  items,
+  mode,
+  seconds,
+}: {
+  items: BannerSlideItem[];
+  mode: BannerRotateMode;
+  seconds: number;
+}) => {
+  const validItems = useMemo(() => items.filter((i) => i.imageUrl.trim()), [items]);
+  const rot = useBannerRotation(validItems, mode, seconds);
+
+  return (
+    <div className="w-full flex justify-center py-2 select-none">
+      <div className="w-60 bg-slate-950 border-4 border-slate-700 rounded-3xl p-3 shadow-2xl relative flex flex-col overflow-hidden text-slate-100">
+        {/* Top Phone Notch / Island */}
+        <div className="w-16 h-2.5 bg-slate-800 rounded-full mx-auto mb-2 shrink-0" />
+
+        {/* Phone Header */}
+        <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 text-[9px] text-slate-400">
+          <span className="font-bold text-white flex items-center gap-1">
+            <span className="text-blue-400">🎓</span> SenseiTLU
           </span>
+          <span className="text-[10px]">☰</span>
+        </div>
+
+        {/* Clock widget pill */}
+        <div className="flex items-center justify-center gap-2 my-1 text-[8px] text-slate-400">
+          <span className="bg-slate-900 px-2 py-0.5 rounded-full border border-slate-800 text-amber-300">🌸 22:00</span>
+          <span className="bg-slate-900 px-2 py-0.5 rounded-full border border-slate-800">🌱 2h 40s</span>
+        </div>
+
+        {/* Title */}
+        <div className="text-center my-0.5">
+          <div className="text-[10px] font-bold text-white">📚 Tài liệu SenseiTLU</div>
+        </div>
+
+        {/* Search Input */}
+        <div className="w-full py-1 px-2 rounded-xl bg-slate-900 border border-slate-800 text-[8px] text-slate-400 text-left mb-1.5">
+          🔍 Tìm môn học...
+        </div>
+
+        {/* The Horizontal Mobile Banner */}
+        <div className="w-full my-1 relative">
+          {rot.activeItem?.imageUrl ? (
+            <div className="w-full h-12 rounded-lg overflow-hidden border border-amber-500/50 shadow-xs bg-slate-900 relative">
+              <img
+                key={`${rot.activeItem.id}-${rot.activeIndex}`}
+                src={rot.activeItem.imageUrl}
+                alt="Banner ngang"
+                className="w-full h-full object-cover animate-in fade-in duration-300"
+              />
+              {validItems.length > 1 && (
+                <span className="absolute bottom-0.5 right-1 px-1 rounded bg-slate-950/80 text-[7px] text-amber-300 font-mono">
+                  {rot.activeIndex + 1}/{validItems.length} · {mode === 'auto' ? `${seconds}s` : '%'}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="w-full h-10 border border-dashed border-slate-800 rounded-lg flex items-center justify-center text-[7.5px] text-slate-600 bg-slate-900/30">
+              Chưa đặt banner ngang
+            </div>
+          )}
+        </div>
+
+        {/* Subject List */}
+        <div className="mt-1 space-y-1">
+          <div className="text-[7px] font-bold uppercase text-slate-500">Danh sách môn học</div>
+          <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[8px] flex justify-between items-center">
+            <span>📘 English Books</span>
+            <span className="text-[7px] text-blue-400">Xem ngay →</span>
+          </div>
+          <div className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-[8px] flex justify-between items-center">
+            <span>🌐 Tiếng Anh đầu ra</span>
+            <span className="text-[7px] text-blue-400">Xem ngay →</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 4. Pop-up Live Dialog Preview (Frameless clean image with floating X & sample switcher)
+const PopupLivePreview = ({
+  items,
+  fallbackTitle,
+  switchMode,
+  enabled,
+}: {
+  items: BannerSlideItem[];
+  fallbackTitle?: string;
+  switchMode: PopupSwitchMode;
+  enabled?: boolean;
+}) => {
+  const validItems = useMemo(() => items.filter((i) => i.imageUrl.trim()), [items]);
+  const [previewIdx, setPreviewIdx] = useState(0);
+
+  const safeIdx = validItems.length > 0 ? previewIdx % validItems.length : 0;
+  const activeItem = validItems[safeIdx] || null;
+  const displayTitle = (activeItem?.title || fallbackTitle || '').trim();
+
+  const handleTestNext = () => {
+    if (validItems.length <= 1) return;
+    if (switchMode === 'sequential') {
+      setPreviewIdx((prev) => (prev + 1) % validItems.length);
+    } else {
+      const next = pickNextPopupIndex(validItems, 'weighted', 'sensei_popup_preview_seq');
+      setPreviewIdx(Math.max(0, next));
+    }
+  };
+
+  return (
+    <div className="w-full rounded-2xl bg-slate-950 border border-slate-800/90 p-5 relative overflow-hidden shadow-2xl min-h-[190px] flex flex-col items-center justify-center gap-3 select-none">
+      <div className="w-full flex items-center justify-center">
+        {enabled && activeItem?.imageUrl ? (
+          <div className="relative flex flex-col items-center animate-in zoom-in-95 duration-200">
+            {displayTitle && (
+              <div className="mb-2 px-2.5 py-0.5 bg-slate-900 text-white rounded-full border border-slate-700 text-[9px] font-semibold flex items-center gap-1 shadow-md">
+                <span>{displayTitle}</span>
+              </div>
+            )}
+
+            <div className="relative">
+              <div className="absolute -top-2.5 -right-2.5 w-6 h-6 bg-slate-900 hover:bg-red-600 text-white rounded-full flex items-center justify-center border border-white/20 shadow-xl text-[10px] font-bold z-10">
+                ✕
+              </div>
+              <div className="w-64 max-h-48 rounded-2xl overflow-hidden shadow-2xl bg-transparent flex items-center justify-center border border-slate-700/40">
+                <img
+                  key={`${activeItem.id}-${safeIdx}`}
+                  src={activeItem.imageUrl}
+                  alt="Popup preview"
+                  className="w-full h-auto max-h-44 object-contain rounded-2xl animate-in fade-in duration-200"
+                />
+              </div>
+            </div>
+
+            <span className="mt-2 text-[10px] text-slate-400 underline">Bỏ qua quảng cáo</span>
+          </div>
+        ) : (
+          <div className="text-center p-5 rounded-xl border border-dashed border-slate-800 bg-slate-900/40">
+            <span className="text-xs text-slate-400 font-medium block">
+              {!enabled
+                ? '⚠️ Pop-up hiện đang TẮT (Gạt công tắc Bật phía trên để kích hoạt)'
+                : 'Chưa có link ảnh Pop-up'}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {enabled && validItems.length > 1 && (
+        <div className="flex items-center gap-2 pt-1">
+          <span className="text-[10px] text-slate-400 font-mono">
+            Ảnh {safeIdx + 1}/{validItems.length}
+            {switchMode === 'weighted' && typeof activeItem?.weight === 'number'
+              ? ` (${activeItem.weight}%)`
+              : ''}
+          </span>
+          <button
+            type="button"
+            onClick={handleTestNext}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-semibold text-purple-300 cursor-pointer transition-colors"
+          >
+            <RefreshCw className="w-3 h-3" /> Thử lần bật tiếp theo
+          </button>
         </div>
       )}
     </div>
-  </div>
-);
+  );
+};
 
 // 5. Web UI Theme Live Comparison Preview (Immune to active page theme via .xmas-preview-preserve)
 const WebThemeLivePreview = ({ theme }: { theme: WebTheme }) => {
@@ -494,6 +656,552 @@ const WebThemeLivePreview = ({ theme }: { theme: WebTheme }) => {
 };
 
 /* =========================================================================
+   REUSABLE MULTI-BANNER LIST & ROTATION EDITOR
+   ========================================================================= */
+
+interface BannerSlotEditorProps {
+  title: string;
+  accentDotClass?: string;
+  icon?: React.ReactNode;
+  items: BannerSlideItem[];
+  onChangeItems: (next: BannerSlideItem[]) => void;
+  imagePlaceholder: string;
+  imageHint: string;
+  kind: 'rotatable' | 'popup';
+  rotateMode?: BannerRotateMode;
+  onChangeRotateMode?: (mode: BannerRotateMode) => void;
+  rotateSeconds?: number;
+  onChangeRotateSeconds?: (secs: number) => void;
+  popupSwitchMode?: PopupSwitchMode;
+  onChangePopupSwitchMode?: (mode: PopupSwitchMode) => void;
+  onCompressFile: (file: File, onDone: (base64: string) => void) => void;
+}
+
+const BannerSlotEditor = ({
+  title,
+  accentDotClass = 'bg-blue-500',
+  icon,
+  items,
+  onChangeItems,
+  imagePlaceholder,
+  imageHint,
+  kind,
+  rotateMode = 'auto',
+  onChangeRotateMode,
+  rotateSeconds = 5,
+  onChangeRotateSeconds,
+  popupSwitchMode = 'weighted',
+  onChangePopupSwitchMode,
+  onCompressFile,
+}: BannerSlotEditorProps) => {
+  const showWeightInputs =
+    (kind === 'popup' && popupSwitchMode === 'weighted') ||
+    (kind === 'rotatable' && rotateMode === 'weighted');
+
+  const totalWeight = useMemo(
+    () => items.reduce((sum, item) => sum + (Number(item.weight) || 0), 0),
+    [items]
+  );
+
+  const handleAddEmpty = () => {
+    const defaultWeight =
+      items.length === 0 ? 100 : Math.max(10, Math.round(100 / (items.length + 1)));
+    onChangeItems([
+      ...items,
+      {
+        id: createBannerSlideId(),
+        imageUrl: '',
+        linkUrl: '',
+        weight: defaultWeight,
+        title: '',
+      },
+    ]);
+  };
+
+  const handleAddFromFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const fileList: File[] = Array.from(files);
+    e.target.value = '';
+
+    const compressedUrls = await Promise.all(
+      fileList.map(
+        (file) =>
+          new Promise<string | null>((resolve) => {
+            onCompressFile(file, (dataUrl) => resolve(dataUrl));
+          })
+      )
+    );
+
+    const newSlides: BannerSlideItem[] = compressedUrls
+      .filter((url): url is string => Boolean(url))
+      .map((dataUrl, i) => ({
+        id: `${createBannerSlideId()}_${i}`,
+        imageUrl: dataUrl,
+        linkUrl: '',
+        weight:
+          items.length === 0 && compressedUrls.length === 1
+            ? 100
+            : Math.max(10, Math.round(100 / (items.length + compressedUrls.length))),
+        title: '',
+      }));
+
+    if (newSlides.length > 0) {
+      onChangeItems([...items, ...newSlides]);
+    }
+  };
+
+  const handleUpdateItem = (id: string, patch: Partial<BannerSlideItem>) => {
+    onChangeItems(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  };
+
+  const handleRemoveItem = (id: string) => {
+    onChangeItems(items.filter((item) => item.id !== id));
+  };
+
+  const handleMoveItem = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= items.length) return;
+    const next = [...items];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    onChangeItems(next);
+  };
+
+  const handleEqualizeWeights = () => {
+    if (items.length === 0) return;
+    const base = Math.floor(100 / items.length);
+    const remainder = 100 - base * items.length;
+    onChangeItems(
+      items.map((item, idx) => ({
+        ...item,
+        weight: base + (idx < remainder ? 1 : 0),
+      }))
+    );
+  };
+
+  return (
+    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {icon || <span className={`w-2.5 h-2.5 rounded-full ${accentDotClass}`} />}
+          <span className="text-sm font-bold text-slate-800 dark:text-slate-100">{title}</span>
+          <span className="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-700/80 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+            {items.length} ảnh
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleAddEmpty}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Thêm ảnh &amp; link</span>
+          </button>
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onChangeItems([])}
+              className="text-xs text-red-500 hover:underline px-1 cursor-pointer"
+            >
+              Xóa tất cả
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mode Selector Box */}
+      <div className="p-3 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+        {kind === 'rotatable' ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <RefreshCw className="w-3.5 h-3.5 text-blue-500" />
+                Chế độ hiển thị khi có nhiều ảnh:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onChangeRotateMode?.('auto')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    rotateMode === 'auto'
+                      ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Tự động chuyển theo giây</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeRotateMode?.('weighted')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    rotateMode === 'weighted'
+                      ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Percent className="w-3.5 h-3.5" />
+                  <span>Ngẫu nhiên theo % khi vào trang</span>
+                </button>
+              </div>
+            </div>
+
+            {rotateMode === 'auto' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Tự động nhảy sang ảnh &amp; link tiếp theo sau mỗi:
+                </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="flex items-center gap-1 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600">
+                    <input
+                      type="number"
+                      min={2}
+                      max={300}
+                      value={rotateSeconds || ''}
+                      onChange={(e) => {
+                        const v = e.target.value === '' ? 0 : parseInt(e.target.value, 10);
+                        onChangeRotateSeconds?.(Number.isNaN(v) ? 5 : v);
+                      }}
+                      onBlur={() => {
+                        if (!rotateSeconds || rotateSeconds < 2) {
+                          onChangeRotateSeconds?.(5);
+                        }
+                      }}
+                      className="w-12 bg-transparent text-xs font-bold text-center outline-none text-slate-800 dark:text-slate-100"
+                    />
+                    <span className="text-[11px] font-semibold text-slate-500">giây</span>
+                  </div>
+                  {[3, 5, 8, 15].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => onChangeRotateSeconds?.(sec)}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                        (rotateSeconds || 5) === sec
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Tổng tỉ lệ hiện tại:{' '}
+                  <strong className={totalWeight === 100 ? 'text-emerald-500' : 'text-amber-500'}>
+                    {totalWeight}%
+                  </strong>{' '}
+                  (Tự chia tỉ lệ tương đối nếu tổng khác 100%)
+                </span>
+                {items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleEqualizeWeights}
+                    className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  >
+                    Chia đều %
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Shuffle className="w-3.5 h-3.5 text-purple-500" />
+                Cách đổi quảng cáo mỗi lần bật Pop-up:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onChangePopupSwitchMode?.('weighted')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    popupSwitchMode === 'weighted'
+                      ? 'bg-purple-600 border-purple-600 text-white shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Percent className="w-3.5 h-3.5" />
+                  <span>Chọn theo % mỗi lần mở</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangePopupSwitchMode?.('sequential')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                    popupSwitchMode === 'sequential'
+                      ? 'bg-purple-600 border-purple-600 text-white shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <ListOrdered className="w-3.5 h-3.5" />
+                  <span>Đổi lần lượt từng ảnh</span>
+                </button>
+              </div>
+            </div>
+
+            {popupSwitchMode === 'weighted' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Mỗi lần pop-up bật lên sẽ random theo % từng ảnh. Tổng hiện tại:{' '}
+                  <strong className={totalWeight === 100 ? 'text-emerald-500' : 'text-amber-500'}>
+                    {totalWeight}%
+                  </strong>
+                </span>
+                {items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleEqualizeWeights}
+                    className="text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+                  >
+                    Chia đều %
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                Mỗi lần pop-up kích hoạt sẽ chuyển sang ảnh kế tiếp theo thứ tự (#1 → #2 → #3...).
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Item Cards or Empty State */}
+      {items.length === 0 ? (
+        <div className="p-5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 text-center space-y-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Chưa có ảnh nào ở vị trí này. Bấm dấu <strong>+</strong> để thêm link ảnh hoặc tải ảnh từ thiết bị.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={handleAddEmpty}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Thêm ảnh &amp; link
+            </button>
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold cursor-pointer">
+              <UploadCloud className="w-3.5 h-3.5" /> Tải ảnh từ thiết bị
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={handleAddFromFile}
+              />
+            </label>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {items.map((item, idx) => {
+            const sharePercent =
+              totalWeight > 0
+                ? Math.round(((Number(item.weight) || 0) / totalWeight) * 100)
+                : Math.round(100 / items.length);
+
+            return (
+              <div
+                key={item.id}
+                className="p-3.5 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/80 space-y-3"
+              >
+                {/* Item Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 text-xs font-bold">
+                      Ảnh #{idx + 1}
+                    </span>
+                    {showWeightInputs && (
+                      <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                          Tỉ lệ:
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={item.weight ?? ''}
+                          placeholder="50"
+                          onChange={(e) => {
+                            const val =
+                              e.target.value === ''
+                                ? 0
+                                : Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+                            handleUpdateItem(item.id, { weight: val });
+                          }}
+                          className="w-11 bg-transparent text-xs font-bold text-center outline-none text-slate-800 dark:text-slate-100"
+                        />
+                        <span className="text-[11px] font-bold text-slate-500">%</span>
+                        {totalWeight !== 100 && items.length > 1 && (
+                          <span className="text-[10px] text-slate-400">
+                            (≈ {sharePercent}%)
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    {items.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveItem(idx, -1)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                          title="Đưa lên"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === items.length - 1}
+                          onClick={() => handleMoveItem(idx, 1)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
+                          title="Đưa xuống"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(item.id)}
+                      className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 cursor-pointer"
+                      title="Xóa mục này"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Main Inputs + Thumbnail */}
+                <div className="flex flex-col sm:flex-row gap-3">
+                  {/* Small Thumbnail */}
+                  <div className="w-full sm:w-20 h-20 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-950/70 flex items-center justify-center overflow-hidden shrink-0">
+                    {item.imageUrl.trim() ? (
+                      <img
+                        src={item.imageUrl}
+                        alt={`Ảnh ${idx + 1}`}
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-slate-500 text-center px-1">Chưa có ảnh</span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 space-y-2.5 min-w-0">
+                    {kind === 'popup' && (
+                      <div>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">
+                          Tiêu đề riêng cho ảnh này (để trống nếu dùng tiêu đề chung hoặc chỉ hiện ảnh):
+                        </span>
+                        <input
+                          type="text"
+                          placeholder="Tiêu đề popup riêng (không bắt buộc)"
+                          value={item.title || ''}
+                          onChange={(e) => handleUpdateItem(item.id, { title: e.target.value })}
+                          className="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-950 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">
+                        {imageHint}
+                      </span>
+                      <input
+                        type="text"
+                        placeholder={imagePlaceholder}
+                        value={item.imageUrl}
+                        onChange={(e) => handleUpdateItem(item.id, { imageUrl: e.target.value })}
+                        className="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-950 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+
+                    <div>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 mb-1 flex items-center gap-1">
+                        <LinkIcon className="w-3 h-3 text-blue-500" />
+                        Link đích liên kết khi bấm vào ảnh #{idx + 1} (không bắt buộc):
+                      </span>
+                      <input
+                        type="url"
+                        placeholder="https://sponsor-website.com (không bắt buộc)"
+                        value={item.linkUrl || ''}
+                        onChange={(e) => handleUpdateItem(item.id, { linkUrl: e.target.value })}
+                        className="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-950 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-xs font-semibold">
+                        <UploadCloud className="w-3.5 h-3.5" /> Từ thiết bị
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              onCompressFile(f, (dataUrl) => {
+                                if (dataUrl) {
+                                  handleUpdateItem(item.id, { imageUrl: dataUrl });
+                                }
+                              });
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {CLIENT_ID && (
+                        <DrivePicker
+                          onPick={(url) => handleUpdateItem(item.id, { imageUrl: url })}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Bottom quick '+' action bar */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleAddEmpty}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-blue-500/60 bg-blue-50/50 dark:bg-blue-950/20 text-blue-600 dark:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-900/30 text-xs font-bold transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Thêm ảnh &amp; link khác</span>
+            </button>
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition-colors cursor-pointer">
+              <UploadCloud className="w-3.5 h-3.5" />
+              <span>Tải nhanh thêm ảnh từ máy</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={handleAddFromFile}
+              />
+            </label>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* =========================================================================
    MAIN COMPONENT
    ========================================================================= */
 
@@ -565,26 +1273,87 @@ function HeroImageManagerModalContent({
           const docRef = doc(db, "settings", "heroImages");
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
-            const data = docSnap.data();
+            const data = docSnap.data() as Partial<BannerConfig>;
+            const heroLeftUrl = data.heroLeftUrl || data.leftUrl || '';
+            const heroLeftLinkUrl = data.heroLeftLinkUrl || data.leftLinkUrl || '';
+            const heroRightUrl = data.heroRightUrl || data.rightUrl || '';
+            const heroRightLinkUrl = data.heroRightLinkUrl || data.rightLinkUrl || '';
+            const sideLeftUrl = data.sideLeftUrl || '';
+            const sideLeftLinkUrl = data.sideLeftLinkUrl || '';
+            const sideRightUrl = data.sideRightUrl || '';
+            const sideRightLinkUrl = data.sideRightLinkUrl || '';
+            const mobileBannerUrl = data.mobileBannerUrl || '';
+            const mobileBannerLinkUrl = data.mobileBannerLinkUrl || '';
+            const popupImageUrl = data.popupImageUrl || '';
+            const popupLinkUrl = data.popupLinkUrl || '';
+            const popupTitle = data.popupTitle || '';
+
             setForm({
               ...DEFAULT_BANNER_CONFIG,
               ...data,
               webTheme: data.webTheme === 'christmas' ? 'christmas' : 'default',
               mainMascot: normalizeMascotSrc(data.mainMascot),
-              heroLeftUrl: data.heroLeftUrl || data.leftUrl || '',
-              heroLeftLinkUrl: data.heroLeftLinkUrl || data.leftLinkUrl || '',
-              heroRightUrl: data.heroRightUrl || data.rightUrl || '',
-              heroRightLinkUrl: data.heroRightLinkUrl || data.rightLinkUrl || '',
-              sideLeftUrl: data.sideLeftUrl || '',
-              sideLeftLinkUrl: data.sideLeftLinkUrl || '',
-              sideRightUrl: data.sideRightUrl || '',
-              sideRightLinkUrl: data.sideRightLinkUrl || '',
-              mobileBannerUrl: data.mobileBannerUrl || '',
-              mobileBannerLinkUrl: data.mobileBannerLinkUrl || '',
+              heroLeftUrl,
+              heroLeftLinkUrl,
+              heroLeftItems: normalizeEditableBannerItems(
+                data.heroLeftItems,
+                heroLeftUrl,
+                heroLeftLinkUrl
+              ),
+              heroLeftRotateMode: data.heroLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+              heroLeftRotateSeconds: Number(data.heroLeftRotateSeconds) >= 2 ? Number(data.heroLeftRotateSeconds) : 5,
+
+              heroRightUrl,
+              heroRightLinkUrl,
+              heroRightItems: normalizeEditableBannerItems(
+                data.heroRightItems,
+                heroRightUrl,
+                heroRightLinkUrl
+              ),
+              heroRightRotateMode: data.heroRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+              heroRightRotateSeconds: Number(data.heroRightRotateSeconds) >= 2 ? Number(data.heroRightRotateSeconds) : 5,
+
+              sideLeftUrl,
+              sideLeftLinkUrl,
+              sideLeftItems: normalizeEditableBannerItems(
+                data.sideLeftItems,
+                sideLeftUrl,
+                sideLeftLinkUrl
+              ),
+              sideLeftRotateMode: data.sideLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+              sideLeftRotateSeconds: Number(data.sideLeftRotateSeconds) >= 2 ? Number(data.sideLeftRotateSeconds) : 5,
+
+              sideRightUrl,
+              sideRightLinkUrl,
+              sideRightItems: normalizeEditableBannerItems(
+                data.sideRightItems,
+                sideRightUrl,
+                sideRightLinkUrl
+              ),
+              sideRightRotateMode: data.sideRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+              sideRightRotateSeconds: Number(data.sideRightRotateSeconds) >= 2 ? Number(data.sideRightRotateSeconds) : 5,
+
+              mobileBannerUrl,
+              mobileBannerLinkUrl,
+              mobileBannerItems: normalizeEditableBannerItems(
+                data.mobileBannerItems,
+                mobileBannerUrl,
+                mobileBannerLinkUrl
+              ),
+              mobileBannerRotateMode: data.mobileBannerRotateMode === 'weighted' ? 'weighted' : 'auto',
+              mobileBannerRotateSeconds: Number(data.mobileBannerRotateSeconds) >= 2 ? Number(data.mobileBannerRotateSeconds) : 5,
+
               popupEnabled: Boolean(data.popupEnabled),
-              popupImageUrl: data.popupImageUrl || '',
-              popupLinkUrl: data.popupLinkUrl || '',
-              popupTitle: data.popupTitle || '',
+              popupImageUrl,
+              popupLinkUrl,
+              popupTitle,
+              popupItems: normalizeEditableBannerItems(
+                data.popupItems,
+                popupImageUrl,
+                popupLinkUrl,
+                popupTitle
+              ),
+              popupSwitchMode: data.popupSwitchMode === 'sequential' ? 'sequential' : 'weighted',
               popupTriggerType: data.popupTriggerType || 'time',
               popupFrequency: Number(data.popupFrequency) || 15,
             });
@@ -597,26 +1366,125 @@ function HeroImageManagerModalContent({
     }
   }, [isOpen, inline]);
 
+  const estimatedBytes = useMemo(() => {
+    try {
+      return new Blob([JSON.stringify(form)]).size;
+    } catch {
+      return 0;
+    }
+  }, [form]);
+  const estimatedKB = Math.round(estimatedBytes / 1024);
+
   if (!isOpen && !inline) return null;
+
+  const cleanItemsForSave = (items?: BannerSlideItem[]): BannerSlideItem[] => {
+    if (!Array.isArray(items)) return [];
+    return items
+      .filter((item) => item && typeof item.imageUrl === 'string' && item.imageUrl.trim().length > 0)
+      .map((item, idx) => ({
+        id: item.id || `slide_${idx}`,
+        imageUrl: item.imageUrl.trim(),
+        linkUrl: (item.linkUrl || '').trim(),
+        weight:
+          typeof item.weight === 'number' && !Number.isNaN(item.weight)
+            ? Math.max(0, Math.min(100, item.weight))
+            : 100,
+        ...(item.title?.trim() ? { title: item.title.trim() } : {}),
+      }));
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (estimatedBytes > 950 * 1024) {
+      setSaveFeedback({
+        type: 'error',
+        message: `Tổng dung lượng cấu hình đang là ${estimatedKB} KB (vượt ngưỡng an toàn 950 KB của Firestore). Vui lòng dùng link ảnh ngoài hoặc Google Drive thay cho tải nhiều ảnh trực tiếp từ máy.`,
+      });
+      return;
+    }
+
     setSaving(true);
     setSaveFeedback(null);
     try {
+      const heroLeftItems = cleanItemsForSave(form.heroLeftItems);
+      const heroRightItems = cleanItemsForSave(form.heroRightItems);
+      const sideLeftItems = cleanItemsForSave(form.sideLeftItems);
+      const sideRightItems = cleanItemsForSave(form.sideRightItems);
+      const mobileBannerItems = cleanItemsForSave(form.mobileBannerItems);
+      const popupItems = cleanItemsForSave(form.popupItems);
+
+      const heroLeftUrl = heroLeftItems[0]?.imageUrl || '';
+      const heroLeftLinkUrl = heroLeftItems[0]?.linkUrl || '';
+      const heroRightUrl = heroRightItems[0]?.imageUrl || '';
+      const heroRightLinkUrl = heroRightItems[0]?.linkUrl || '';
+      const sideLeftUrl = sideLeftItems[0]?.imageUrl || '';
+      const sideLeftLinkUrl = sideLeftItems[0]?.linkUrl || '';
+      const sideRightUrl = sideRightItems[0]?.imageUrl || '';
+      const sideRightLinkUrl = sideRightItems[0]?.linkUrl || '';
+      const mobileBannerUrl = mobileBannerItems[0]?.imageUrl || '';
+      const mobileBannerLinkUrl = mobileBannerItems[0]?.linkUrl || '';
+      const popupImageUrl = popupItems[0]?.imageUrl || '';
+      const popupLinkUrl = popupItems[0]?.linkUrl || '';
+
+      const safeSec = (val?: number) => {
+        const n = Number(val);
+        return Number.isFinite(n) && n >= 2 ? Math.min(300, Math.round(n)) : 5;
+      };
+
       const payload: BannerConfig = {
         ...form,
         webTheme: form.webTheme === 'christmas' ? 'christmas' : 'default',
         mainMascot: normalizeMascotSrc(form.mainMascot),
-        // Keep legacy leftUrl / rightUrl in sync with hero images
-        leftUrl: form.heroLeftUrl || form.leftUrl || '',
-        leftLinkUrl: form.heroLeftLinkUrl || form.leftLinkUrl || '',
-        rightUrl: form.heroRightUrl || form.rightUrl || '',
-        rightLinkUrl: form.heroRightLinkUrl || form.rightLinkUrl || '',
+
+        heroLeftItems,
+        heroLeftRotateMode: form.heroLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+        heroLeftRotateSeconds: safeSec(form.heroLeftRotateSeconds),
+        heroLeftUrl,
+        heroLeftLinkUrl,
+        leftUrl: heroLeftUrl,
+        leftLinkUrl: heroLeftLinkUrl,
+
+        heroRightItems,
+        heroRightRotateMode: form.heroRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+        heroRightRotateSeconds: safeSec(form.heroRightRotateSeconds),
+        heroRightUrl,
+        heroRightLinkUrl,
+        rightUrl: heroRightUrl,
+        rightLinkUrl: heroRightLinkUrl,
+
+        sideLeftItems,
+        sideLeftRotateMode: form.sideLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+        sideLeftRotateSeconds: safeSec(form.sideLeftRotateSeconds),
+        sideLeftUrl,
+        sideLeftLinkUrl,
+
+        sideRightItems,
+        sideRightRotateMode: form.sideRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+        sideRightRotateSeconds: safeSec(form.sideRightRotateSeconds),
+        sideRightUrl,
+        sideRightLinkUrl,
+
+        mobileBannerItems,
+        mobileBannerRotateMode: form.mobileBannerRotateMode === 'weighted' ? 'weighted' : 'auto',
+        mobileBannerRotateSeconds: safeSec(form.mobileBannerRotateSeconds),
+        mobileBannerUrl,
+        mobileBannerLinkUrl,
+
+        popupItems,
+        popupSwitchMode: form.popupSwitchMode === 'sequential' ? 'sequential' : 'weighted',
+        popupImageUrl,
+        popupLinkUrl,
         updatedAt: serverTimestamp(),
       };
 
       await setDoc(doc(db, "settings", "heroImages"), payload, { merge: true });
+
+      // Update form cleanly with sanitized arrays
+      setForm((prev) => ({
+        ...prev,
+        ...payload,
+        updatedAt: undefined,
+      }));
 
       // Instantly update cache and dispatch live event across all open windows/tabs
       const broadcastPayload: BannerConfig = {
@@ -636,7 +1504,7 @@ function HeroImageManagerModalContent({
       } else {
         setSaveFeedback({
           type: 'success',
-          message: 'Đã lưu cấu hình Giao diện web, Mascot 3D & Banner thành công! Mọi thay đổi áp dụng ngay lập tức.',
+          message: 'Đã lưu cấu hình Giao diện web, Mascot 3D & Banner đa luân chuyển thành công! Mọi thay đổi áp dụng ngay lập tức.',
         });
       }
     } catch (error: any) {
@@ -650,30 +1518,37 @@ function HeroImageManagerModalContent({
     }
   };
 
-  const handleFileUpload = (field: keyof BannerConfig) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.type === "image/gif" && file.size > 700 * 1024) {
-      alert("Kích thước ảnh GIF quá lớn. Vui lòng chọn GIF dưới 700KB.");
+  const compressBannerFile = (file: File, onDone: (base64: string) => void) => {
+    if (file.type === "image/gif" && file.size > 600 * 1024) {
+      setSaveFeedback({
+        type: 'error',
+        message: 'Kích thước ảnh GIF quá lớn. Vui lòng chọn GIF dưới 600KB hoặc dán URL ảnh.',
+      });
+      onDone('');
       return;
     } else if (file.size > 5 * 1024 * 1024) {
-      alert("Kích thước ảnh quá lớn. Vui lòng chọn ảnh dưới 5MB.");
+      setSaveFeedback({
+        type: 'error',
+        message: 'Kích thước ảnh quá lớn. Vui lòng chọn ảnh dưới 5MB.',
+      });
+      onDone('');
       return;
     }
 
     const reader = new FileReader();
+    reader.onerror = () => onDone('');
     reader.onloadend = () => {
       if (file.type === "image/gif") {
-        setForm((prev) => ({ ...prev, [field]: reader.result as string }));
+        onDone((reader.result as string) || '');
       } else {
         const img = new Image();
+        img.onerror = () => onDone('');
         img.onload = () => {
           const canvas = document.createElement("canvas");
           let width = img.width;
           let height = img.height;
 
-          const MAX_SIZE = 1400;
+          const MAX_SIZE = 1000;
           if (width > height) {
             if (width > MAX_SIZE) {
               height *= MAX_SIZE / width;
@@ -691,8 +1566,8 @@ function HeroImageManagerModalContent({
           const ctx = canvas.getContext("2d");
           ctx?.drawImage(img, 0, 0, width, height);
 
-          const compressedBase64 = canvas.toDataURL("image/webp", 0.85);
-          setForm((prev) => ({ ...prev, [field]: compressedBase64 }));
+          const compressedBase64 = canvas.toDataURL("image/webp", 0.80);
+          onDone(compressedBase64);
         };
         img.src = reader.result as string;
       }
@@ -1064,7 +1939,7 @@ function HeroImageManagerModalContent({
               </div>
               <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                 • <strong>Kích thước chuẩn:</strong> <code>160 x 600 px</code> hoặc <code>300 x 600 px</code> (Tỉ lệ dọc từ <strong>1:3 đến 1:4</strong> như <code>200 x 700 px</code> hoặc <code>240 x 800 px</code>).<br />
-                • <strong>Vị trí hiển thị:</strong> Chạy dọc dài cố định 2 bên mép lề (sát lề ngoài cùng) của trang <strong>Môn học</strong> và trên màn hình máy tính siêu dài (&ge;1800px). Hiển thị thuần ảnh quảng cáo không bị dính chữ hay nhãn che chắn.
+                • <strong>Đa luân chuyển:</strong> Hỗ trợ gắn nhiều ảnh + link cho mỗi bên, tự động nhảy ảnh (kèm link mới) sau mỗi X giây hoặc chia theo %.
               </p>
             </div>
 
@@ -1076,122 +1951,45 @@ function HeroImageManagerModalContent({
                 </span>
                 <span className="text-[11px] text-slate-400">2 banner dọc bám sát 2 bên mép lề</span>
               </div>
-              <SidesLivePreview leftUrl={form.sideLeftUrl} rightUrl={form.sideRightUrl} />
+              <SidesLivePreview
+                leftItems={form.sideLeftItems || []}
+                leftMode={form.sideLeftRotateMode || 'auto'}
+                leftSeconds={form.sideLeftRotateSeconds || 5}
+                rightItems={form.sideRightItems || []}
+                rightMode={form.sideRightRotateMode || 'auto'}
+                rightSeconds={form.sideRightRotateSeconds || 5}
+              />
             </div>
 
-            {/* Banner Dọc Bên Trái */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                  Banner Dọc Bên Trái (Sát lề trái)
-                </label>
-                {form.sideLeftUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setForm(prev => ({ ...prev, sideLeftUrl: '', sideLeftLinkUrl: '' }))}
-                    className="text-xs text-red-500 hover:underline"
-                  >
-                    Xóa banner dọc trái
-                  </button>
-                )}
-              </div>
+            <BannerSlotEditor
+              title="Banner Dọc Bên Trái (Sát lề trái)"
+              accentDotClass="bg-blue-500"
+              items={form.sideLeftItems || []}
+              onChangeItems={(next) => setForm((prev) => ({ ...prev, sideLeftItems: next }))}
+              imagePlaceholder="https://example.com/banner-doc-trai-160x600.png"
+              imageHint="Link ảnh banner dọc trái (Khuyên dùng 160x600 hoặc 300x600):"
+              kind="rotatable"
+              rotateMode={form.sideLeftRotateMode || 'auto'}
+              onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, sideLeftRotateMode: mode }))}
+              rotateSeconds={form.sideLeftRotateSeconds || 5}
+              onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, sideLeftRotateSeconds: secs }))}
+              onCompressFile={compressBannerFile}
+            />
 
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Link ảnh banner dọc (Khuyên dùng ảnh dọc 160x600 hoặc 300x600):</span>
-                <input
-                  type="text"
-                  placeholder="https://example.com/banner-doc-trai-160x600.png"
-                  value={form.sideLeftUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, sideLeftUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1 flex items-center gap-1">
-                  <LinkIcon className="w-3.5 h-3.5 text-blue-500" />
-                  Link đích liên kết (Mở trang nhà tài trợ trong tab mới khi người dùng click vào banner):
-                </span>
-                <input
-                  type="url"
-                  placeholder="https://sponsor-website.com (không bắt buộc)"
-                  value={form.sideLeftLinkUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, sideLeftLinkUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-xs font-semibold">
-                  <UploadCloud className="w-3.5 h-3.5" /> Từ thiết bị
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleFileUpload("sideLeftUrl")}
-                  />
-                </label>
-                {CLIENT_ID && <DrivePicker onPick={(url) => setForm(prev => ({ ...prev, sideLeftUrl: url }))} />}
-              </div>
-            </div>
-
-            {/* Banner Dọc Bên Phải */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
-                  Banner Dọc Bên Phải (Sát lề phải)
-                </label>
-                {form.sideRightUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setForm(prev => ({ ...prev, sideRightUrl: '', sideRightLinkUrl: '' }))}
-                    className="text-xs text-red-500 hover:underline"
-                  >
-                    Xóa banner dọc phải
-                  </button>
-                )}
-              </div>
-
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Link ảnh banner dọc (Khuyên dùng ảnh dọc 160x600 hoặc 300x600):</span>
-                <input
-                  type="text"
-                  placeholder="https://example.com/banner-doc-phai-160x600.png"
-                  value={form.sideRightUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, sideRightUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1 flex items-center gap-1">
-                  <LinkIcon className="w-3.5 h-3.5 text-blue-500" />
-                  Link đích liên kết (Mở trang nhà tài trợ trong tab mới khi người dùng click vào banner):
-                </span>
-                <input
-                  type="url"
-                  placeholder="https://sponsor-website.com (không bắt buộc)"
-                  value={form.sideRightLinkUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, sideRightLinkUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-xs font-semibold">
-                  <UploadCloud className="w-3.5 h-3.5" /> Từ thiết bị
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleFileUpload("sideRightUrl")}
-                  />
-                </label>
-                {CLIENT_ID && <DrivePicker onPick={(url) => setForm(prev => ({ ...prev, sideRightUrl: url }))} />}
-              </div>
-            </div>
+            <BannerSlotEditor
+              title="Banner Dọc Bên Phải (Sát lề phải)"
+              accentDotClass="bg-indigo-500"
+              items={form.sideRightItems || []}
+              onChangeItems={(next) => setForm((prev) => ({ ...prev, sideRightItems: next }))}
+              imagePlaceholder="https://example.com/banner-doc-phai-160x600.png"
+              imageHint="Link ảnh banner dọc phải (Khuyên dùng 160x600 hoặc 300x600):"
+              kind="rotatable"
+              rotateMode={form.sideRightRotateMode || 'auto'}
+              onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, sideRightRotateMode: mode }))}
+              rotateSeconds={form.sideRightRotateSeconds || 5}
+              onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, sideRightRotateSeconds: secs }))}
+              onCompressFile={compressBannerFile}
+            />
           </div>
         )}
 
@@ -1206,8 +2004,8 @@ function HeroImageManagerModalContent({
               </div>
               <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                 • <strong>Kích thước chuẩn:</strong> <code>400 x 400 px</code> (Vuông 1:1) hoặc <code>500 x 350 px</code> (Tỉ lệ 4:3).<br />
-                • <strong>Mẹo hay:</strong> Nên dùng ảnh <strong>PNG hoặc WebP tách nền (nền trong suốt transparent)</strong> để linh vật / logo hòa quyện đẹp mắt với giao diện tối của website.<br />
-                • <strong>Vị trí hiển thị:</strong> Đặt cố định 2 bên thanh tìm kiếm tại Trang chủ máy tính.
+                • <strong>Mẹo hay:</strong> Nên dùng ảnh <strong>PNG hoặc WebP tách nền</strong> để hài hòa với nền tối.<br />
+                • <strong>Đa luân chuyển:</strong> Hỗ trợ gắn nhiều ảnh + link 2 bên tìm kiếm và tự động đổi theo giây.
               </p>
             </div>
 
@@ -1219,122 +2017,45 @@ function HeroImageManagerModalContent({
                 </span>
                 <span className="text-[11px] text-slate-400">2 ảnh linh vật/logo nằm 2 bên thanh tìm kiếm</span>
               </div>
-              <HeroLivePreview leftUrl={form.heroLeftUrl} rightUrl={form.heroRightUrl} />
+              <HeroLivePreview
+                leftItems={form.heroLeftItems || []}
+                leftMode={form.heroLeftRotateMode || 'auto'}
+                leftSeconds={form.heroLeftRotateSeconds || 5}
+                rightItems={form.heroRightItems || []}
+                rightMode={form.heroRightRotateMode || 'auto'}
+                rightSeconds={form.heroRightRotateSeconds || 5}
+              />
             </div>
 
-            {/* Hero Bên Trái */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                  Ảnh Hero Bên Trái (Ví dụ: Linh vật Capybara)
-                </label>
-                {form.heroLeftUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setForm(prev => ({ ...prev, heroLeftUrl: '', heroLeftLinkUrl: '' }))}
-                    className="text-xs text-red-500 hover:underline"
-                  >
-                    Xóa ảnh trái
-                  </button>
-                )}
-              </div>
+            <BannerSlotEditor
+              title="Ảnh Hero Bên Trái (Ví dụ: Linh vật Capybara / Tài trợ trái)"
+              accentDotClass="bg-blue-500"
+              items={form.heroLeftItems || []}
+              onChangeItems={(next) => setForm((prev) => ({ ...prev, heroLeftItems: next }))}
+              imagePlaceholder="https://example.com/capybara.png"
+              imageHint="Link ảnh Hero bên trái:"
+              kind="rotatable"
+              rotateMode={form.heroLeftRotateMode || 'auto'}
+              onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, heroLeftRotateMode: mode }))}
+              rotateSeconds={form.heroLeftRotateSeconds || 5}
+              onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, heroLeftRotateSeconds: secs }))}
+              onCompressFile={compressBannerFile}
+            />
 
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Link ảnh Hero bên trái:</span>
-                <input
-                  type="text"
-                  placeholder="https://example.com/capybara.png"
-                  value={form.heroLeftUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, heroLeftUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1 flex items-center gap-1">
-                  <LinkIcon className="w-3.5 h-3.5 text-blue-500" />
-                  Link đích liên kết (Mở khi người dùng bấm vào ảnh - không bắt buộc):
-                </span>
-                <input
-                  type="url"
-                  placeholder="https://sponsor.com (không bắt buộc)"
-                  value={form.heroLeftLinkUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, heroLeftLinkUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-xs font-semibold">
-                  <UploadCloud className="w-3.5 h-3.5" /> Từ thiết bị
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleFileUpload("heroLeftUrl")}
-                  />
-                </label>
-                {CLIENT_ID && <DrivePicker onPick={(url) => setForm(prev => ({ ...prev, heroLeftUrl: url }))} />}
-              </div>
-            </div>
-
-            {/* Hero Bên Phải */}
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
-                  Ảnh Hero Bên Phải (Ví dụ: Trường TLU / Logo đối tác)
-                </label>
-                {form.heroRightUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setForm(prev => ({ ...prev, heroRightUrl: '', heroRightLinkUrl: '' }))}
-                    className="text-xs text-red-500 hover:underline"
-                  >
-                    Xóa ảnh phải
-                  </button>
-                )}
-              </div>
-
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Link ảnh Hero bên phải:</span>
-                <input
-                  type="text"
-                  placeholder="https://example.com/dai-hoc-thuy-loi.png"
-                  value={form.heroRightUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, heroRightUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1 flex items-center gap-1">
-                  <LinkIcon className="w-3.5 h-3.5 text-blue-500" />
-                  Link đích liên kết (Mở khi người dùng bấm vào ảnh - không bắt buộc):
-                </span>
-                <input
-                  type="url"
-                  placeholder="https://sponsor.com (không bắt buộc)"
-                  value={form.heroRightLinkUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, heroRightLinkUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-xs font-semibold">
-                  <UploadCloud className="w-3.5 h-3.5" /> Từ thiết bị
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleFileUpload("heroRightUrl")}
-                  />
-                </label>
-                {CLIENT_ID && <DrivePicker onPick={(url) => setForm(prev => ({ ...prev, heroRightUrl: url }))} />}
-              </div>
-            </div>
+            <BannerSlotEditor
+              title="Ảnh Hero Bên Phải (Ví dụ: Trường TLU / Đối tác phải)"
+              accentDotClass="bg-indigo-500"
+              items={form.heroRightItems || []}
+              onChangeItems={(next) => setForm((prev) => ({ ...prev, heroRightItems: next }))}
+              imagePlaceholder="https://example.com/dai-hoc-thuy-loi.png"
+              imageHint="Link ảnh Hero bên phải:"
+              kind="rotatable"
+              rotateMode={form.heroRightRotateMode || 'auto'}
+              onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, heroRightRotateMode: mode }))}
+              rotateSeconds={form.heroRightRotateSeconds || 5}
+              onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, heroRightRotateSeconds: secs }))}
+              onCompressFile={compressBannerFile}
+            />
           </div>
         )}
 
@@ -1349,7 +2070,7 @@ function HeroImageManagerModalContent({
               </div>
               <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                 • <strong>Kích thước chuẩn:</strong> <code>728 x 90 px</code> hoặc <code>600 x 150 px</code> hoặc <code>800 x 200 px</code> (Tỉ lệ ngang từ <strong>4:1 đến 5:1</strong>).<br />
-                • <strong>Vị trí hiển thị:</strong> Khung chữ nhật nằm ngay dưới thanh tìm kiếm ở cả Trang chủ và trang Môn học trên điện thoại.
+                • <strong>Vị trí hiển thị:</strong> Khung chữ nhật nằm ngay dưới thanh tìm kiếm ở cả Trang chủ và trang Môn học trên điện thoại. Hỗ trợ nhiều ảnh tự động chuyển theo giây.
               </p>
             </div>
 
@@ -1361,64 +2082,27 @@ function HeroImageManagerModalContent({
                 </span>
                 <span className="text-[11px] text-slate-400">Banner ngang chữ nhật đặt dưới thanh tìm kiếm</span>
               </div>
-              <MobileLivePreview bannerUrl={form.mobileBannerUrl} />
+              <MobileLivePreview
+                items={form.mobileBannerItems || []}
+                mode={form.mobileBannerRotateMode || 'auto'}
+                seconds={form.mobileBannerRotateSeconds || 5}
+              />
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 space-y-4">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-emerald-500" />
-                  Ảnh Banner Ngang Điện Thoại
-                </label>
-                {form.mobileBannerUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setForm(prev => ({ ...prev, mobileBannerUrl: '', mobileBannerLinkUrl: '' }))}
-                    className="text-xs text-red-500 hover:underline"
-                  >
-                    Xóa banner mobile
-                  </button>
-                )}
-              </div>
-
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Link ảnh banner ngang (Khuyên dùng 600x150 hoặc 728x90):</span>
-                <input
-                  type="text"
-                  placeholder="https://example.com/mobile-banner-600x150.png"
-                  value={form.mobileBannerUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, mobileBannerUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1 flex items-center gap-1">
-                  <LinkIcon className="w-3.5 h-3.5 text-blue-500" />
-                  Link đích liên kết (Mở khi người dùng bấm vào banner trên điện thoại):
-                </span>
-                <input
-                  type="url"
-                  placeholder="https://sponsor-website.com (không bắt buộc)"
-                  value={form.mobileBannerLinkUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, mobileBannerLinkUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-xs font-semibold">
-                  <UploadCloud className="w-3.5 h-3.5" /> Từ thiết bị
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleFileUpload("mobileBannerUrl")}
-                  />
-                </label>
-                {CLIENT_ID && <DrivePicker onPick={(url) => setForm(prev => ({ ...prev, mobileBannerUrl: url }))} />}
-              </div>
-            </div>
+            <BannerSlotEditor
+              title="Danh Sách Banner Ngang Điện Thoại"
+              icon={<Smartphone className="w-4 h-4 text-emerald-500" />}
+              items={form.mobileBannerItems || []}
+              onChangeItems={(next) => setForm((prev) => ({ ...prev, mobileBannerItems: next }))}
+              imagePlaceholder="https://example.com/mobile-banner-600x150.png"
+              imageHint="Link ảnh banner ngang (Khuyên dùng 600x150 hoặc 728x90):"
+              kind="rotatable"
+              rotateMode={form.mobileBannerRotateMode || 'auto'}
+              onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, mobileBannerRotateMode: mode }))}
+              rotateSeconds={form.mobileBannerRotateSeconds || 5}
+              onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, mobileBannerRotateSeconds: secs }))}
+              onCompressFile={compressBannerFile}
+            />
           </div>
         )}
 
@@ -1433,7 +2117,7 @@ function HeroImageManagerModalContent({
               </div>
               <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                 • <strong>Kích thước chuẩn:</strong> <code>600 x 600 px</code> (Vuông 1:1) hoặc <code>800 x 600 px</code> (Ngang 4:3) hoặc <code>600 x 800 px</code> (Dọc 3:4).<br />
-                • <strong>Vị trí hiển thị:</strong> Hộp thoại nổi giữa màn hình, tự động căn chỉnh tỷ lệ theo thiết bị và có nút X đóng tiện lợi.
+                • <strong>Xoay vòng Pop-up:</strong> Có thể gắn nhiều ảnh + link và chia % xuất hiện cho từng ảnh, hoặc đổi lần lượt mỗi lần người dùng mở pop-up.
               </p>
             </div>
 
@@ -1445,10 +2129,11 @@ function HeroImageManagerModalContent({
                 </span>
                 <span className="text-[11px] text-slate-400">Cửa sổ nổi toàn màn hình kèm nút đóng</span>
               </div>
-              <PopupLivePreview 
-                imageUrl={form.popupImageUrl} 
-                title={form.popupTitle} 
-                enabled={Boolean(form.popupEnabled)} 
+              <PopupLivePreview
+                items={form.popupItems || []}
+                fallbackTitle={form.popupTitle}
+                switchMode={form.popupSwitchMode || 'weighted'}
+                enabled={Boolean(form.popupEnabled)}
               />
             </div>
 
@@ -1470,55 +2155,33 @@ function HeroImageManagerModalContent({
                 </label>
               </div>
 
-              {/* Title & Image */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">
-                    Tiêu đề popup (không bắt buộc - để trống nếu chỉ muốn hiện ảnh thuần túy):
-                  </span>
-                  <input
-                    type="text"
-                    placeholder="Để trống nếu chỉ muốn hiện ảnh"
-                    value={form.popupTitle || ''}
-                    onChange={(e) => setForm(prev => ({ ...prev, popupTitle: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Link liên kết khi bấm vào ảnh (Target URL):</span>
-                  <input
-                    type="url"
-                    placeholder="https://sponsor.com"
-                    value={form.popupLinkUrl || ''}
-                    onChange={(e) => setForm(prev => ({ ...prev, popupLinkUrl: e.target.value }))}
-                    className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-
+              {/* Global fallback title */}
               <div>
-                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">Link ảnh Pop-up:</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 block mb-1">
+                  Tiêu đề popup mặc định (không bắt buộc — để trống nếu chỉ muốn hiện ảnh thuần túy):
+                </span>
                 <input
                   type="text"
-                  placeholder="https://example.com/popup-banner-600x600.png"
-                  value={form.popupImageUrl || ''}
-                  onChange={(e) => setForm(prev => ({ ...prev, popupImageUrl: e.target.value }))}
+                  placeholder="Để trống nếu chỉ muốn hiện ảnh"
+                  value={form.popupTitle || ''}
+                  onChange={(e) => setForm(prev => ({ ...prev, popupTitle: e.target.value }))}
                   className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-900 text-sm outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-xs font-semibold">
-                  <UploadCloud className="w-3.5 h-3.5" /> Từ thiết bị
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleFileUpload("popupImageUrl")}
-                  />
-                </label>
-                {CLIENT_ID && <DrivePicker onPick={(url) => setForm(prev => ({ ...prev, popupImageUrl: url }))} />}
-              </div>
+              {/* Multi-item Popup Editor */}
+              <BannerSlotEditor
+                title="Danh Sách Ảnh &amp; Link Pop-up"
+                accentDotClass="bg-purple-500"
+                items={form.popupItems || []}
+                onChangeItems={(next) => setForm((prev) => ({ ...prev, popupItems: next }))}
+                imagePlaceholder="https://example.com/popup-banner-600x600.png"
+                imageHint="Link ảnh Pop-up:"
+                kind="popup"
+                popupSwitchMode={form.popupSwitchMode || 'weighted'}
+                onChangePopupSwitchMode={(mode) => setForm((prev) => ({ ...prev, popupSwitchMode: mode }))}
+                onCompressFile={compressBannerFile}
+              />
 
               {/* Trigger Mechanism */}
               <div className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-3">
@@ -1793,10 +2456,22 @@ function HeroImageManagerModalContent({
           </div>
         )}
 
-        {/* Real-time notice */}
-        <div className="flex items-center gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 text-xs text-blue-700 dark:text-blue-300">
+        {/* Real-time notice & Document Size Indicator */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 text-xs text-blue-700 dark:text-blue-300">
           <span>
             <strong>Cập nhật tức thì:</strong> Mọi cài đặt giao diện, mascot 3D, banner và popup tại đây sẽ đồng bộ ngay lập tức lên toàn web mà <em>không cần bấm Đồng bộ hay Deploy</em>.
+          </span>
+          <span
+            className={`font-mono font-bold shrink-0 px-2 py-0.5 rounded-md border ${
+              estimatedBytes > 850 * 1024
+                ? 'bg-red-500/15 border-red-500/40 text-red-500'
+                : estimatedBytes > 650 * 1024
+                ? 'bg-amber-500/15 border-amber-500/40 text-amber-500'
+                : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+            }`}
+            title="Giới hạn lưu trữ tối đa của 1 document Firestore là ~950 KB"
+          >
+            Dung lượng cấu hình: {estimatedKB} KB / 950 KB
           </span>
         </div>
 
