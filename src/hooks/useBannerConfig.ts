@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import { BannerConfig, DEFAULT_BANNER_CONFIG, normalizeMascotSrc } from '../types/banner';
 import { getCachedData, setCachedData, CacheTTL } from '../services/cacheService';
 import { useAuth } from '../contexts/AuthContext';
+import { hydrateBannerShards } from '../utils/bannerRotation';
 
 const CACHE_KEY = 'sensei_banner_config_v2';
 const THROTTLE_MS = 60 * 60 * 1000; // 1 hour per session
@@ -62,9 +63,10 @@ function fetchStudentBannerConfigOnce(): Promise<BannerConfig | null> {
   }
 
   inflightStudentFetch = getDoc(doc(db, 'settings', 'heroImages'))
-    .then((snap) => {
+    .then(async (snap) => {
       if (snap.exists()) {
-        const data = snap.data() as BannerConfig;
+        const raw = snap.data() as BannerConfig;
+        const data = await hydrateBannerShards(db, raw);
         const merged = normalizeBannerConfig(data);
         setCachedData(CACHE_KEY, merged, CacheTTL.LONG);
         try {
@@ -106,10 +108,11 @@ export function useBannerConfig() {
     if (isAdmin) {
       unsubscribe = onSnapshot(
         doc(db, 'settings', 'heroImages'),
-        (snap) => {
+        async (snap) => {
           if (snap.exists()) {
-            const data = snap.data() as BannerConfig;
-            const merged = normalizeBannerConfig(data);
+            const raw = snap.data() as BannerConfig;
+            const hydrated = await hydrateBannerShards(db, raw);
+            const merged = normalizeBannerConfig(hydrated);
             setConfig(merged);
             setCachedData(CACHE_KEY, merged, CacheTTL.LONG);
           }
