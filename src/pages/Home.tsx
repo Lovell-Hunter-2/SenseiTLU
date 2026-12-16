@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import ClockWidget from "../components/ClockWidget";
 import { Link } from "react-router-dom";
 import {
   collection,
-  onSnapshot,
   addDoc,
   serverTimestamp,
   query,
@@ -12,7 +11,6 @@ import {
   deleteDoc,
   doc,
   updateDoc,
-  getDoc,
   getDocs,
   getCountFromServer,
 } from "firebase/firestore";
@@ -102,6 +100,7 @@ import { ChristmasHeroBannerBadge } from "../components/ChristmasThemeEngine";
 import { ChristmasCardSticker, ChristmasSnowCap, SantaHatSvg } from "../components/ChristmasDecorations";
 import { useBannerConfig } from "../hooks/useBannerConfig";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { getBannerItems, useBannerRotation } from "../utils/bannerRotation";
 
 // Icon mapping helper
 const iconLabels: Record<string, string> = {
@@ -354,12 +353,25 @@ export default function Home() {
   });
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [editingSubject, setEditingSubject] = useState<any>(null);
-  const [heroImages, setHeroImages] = useState<{
-    leftUrl: string;
-    rightUrl: string;
-    leftLinkUrl?: string;
-    rightLinkUrl?: string;
-  }>({ leftUrl: "", rightUrl: "", leftLinkUrl: "", rightLinkUrl: "" });
+
+  const heroLeftItems = useMemo(
+    () => getBannerItems(bannerConfig, "heroLeft"),
+    [bannerConfig]
+  );
+  const heroRightItems = useMemo(
+    () => getBannerItems(bannerConfig, "heroRight"),
+    [bannerConfig]
+  );
+  const leftHeroBanner = useBannerRotation(
+    heroLeftItems,
+    bannerConfig.heroLeftRotateMode || "auto",
+    bannerConfig.heroLeftRotateSeconds || 5
+  );
+  const rightHeroBanner = useBannerRotation(
+    heroRightItems,
+    bannerConfig.heroRightRotateMode || "auto",
+    bannerConfig.heroRightRotateSeconds || 5
+  );
 
   useEffect(() => {
     localStorage.setItem("favoriteSubjects", JSON.stringify(favorites));
@@ -470,81 +482,8 @@ export default function Home() {
 
   useEffect(() => {
     document.title = "SenseiTLU";
-
-    // Fetch hero images: Exam-Season Quota Shield Architecture
-    // 1. Instant Cache Hydration (0ms, 0 reads, no layout shift)
-    const cachedHero = getCachedData<{ leftUrl: string; rightUrl: string }>("hero_images_settings", true);
-    if (cachedHero) {
-      setHeroImages(cachedHero);
-    }
-
-    // 2. Real-time Live Listener ONLY for Admins (0 delay when testing/updating)
-    // For regular students during peak exam season: Stale-While-Revalidate with 1-hour session throttle (Saves 99.5% reads!)
-    let unsubHero = () => {};
-
-    if (isAdmin) {
-      unsubHero = onSnapshot(
-        doc(db, "settings", "heroImages"),
-        (docsnap) => {
-          if (docsnap.exists()) {
-            const raw = docsnap.data();
-            const data = {
-              leftUrl: raw.heroLeftUrl || raw.leftUrl || "",
-              leftLinkUrl: raw.heroLeftLinkUrl || raw.leftLinkUrl || "",
-              rightUrl: raw.heroRightUrl || raw.rightUrl || "",
-              rightLinkUrl: raw.heroRightLinkUrl || raw.rightLinkUrl || "",
-            };
-            setHeroImages(data);
-            setCachedData("hero_images_settings", data, CacheTTL.LONG);
-          }
-        },
-        (err) => {
-          console.warn("Admin hero live listener error:", err);
-        }
-      );
-    } else {
-      // Students / Public traffic: Check if cache is older than 60 minutes
-      const now = Date.now();
-      const lastCheck = Number(sessionStorage.getItem("sensei_hero_last_check") || 0);
-      const THROTTLE_MS = 60 * 60 * 1000; // 1 hour per session
-
-      if (!cachedHero || now - lastCheck > THROTTLE_MS) {
-        getDoc(doc(db, "settings", "heroImages"))
-          .then((docsnap) => {
-            if (docsnap.exists()) {
-              const raw = docsnap.data();
-              const data = {
-                leftUrl: raw.heroLeftUrl || raw.leftUrl || "",
-                leftLinkUrl: raw.heroLeftLinkUrl || raw.leftLinkUrl || "",
-                rightUrl: raw.heroRightUrl || raw.rightUrl || "",
-                rightLinkUrl: raw.heroRightLinkUrl || raw.rightLinkUrl || "",
-              };
-              setHeroImages(data);
-              setCachedData("hero_images_settings", data, CacheTTL.LONG);
-              sessionStorage.setItem("sensei_hero_last_check", String(now));
-            }
-          })
-          .catch((err) => {
-            console.warn("Student hero fetch error, fallback to cache:", err);
-          });
-      }
-    }
-
-    // 3. Instant local event listener across tabs/windows in same browser
-    const handleLocalHeroUpdate = (e: any) => {
-      if (e.detail) {
-        setHeroImages(e.detail);
-      }
-    };
-    window.addEventListener('sensei_hero_images_updated', handleLocalHeroUpdate);
-
     fetchInitial(false);
-
-    return () => {
-      unsubHero();
-      window.removeEventListener('sensei_hero_images_updated', handleLocalHeroUpdate);
-    };
-  }, [isAdmin]);
+  }, []);
 
   // Auto-update subjects list when a newer catalog is deployed to Vercel CDN
   useEffect(() => {
@@ -919,38 +858,61 @@ export default function Home() {
         className="hero relative flex items-center justify-center py-6 sm:py-12 px-4 z-30"
       >
         {/* Left Image (only mounted on lg+ viewports to prevent hidden mobile download) */}
-        {isLgDesktop && heroImages.leftUrl && (
-          <div className="hidden lg:block absolute left-8 xl:left-16 w-48 xl:w-64 z-10 animate-in fade-in zoom-in duration-700">
-            {heroImages.leftLinkUrl ? (
+        {isLgDesktop && leftHeroBanner.activeItem?.imageUrl && (
+          <div
+            className="hidden lg:block absolute left-8 xl:left-16 w-48 xl:w-64 z-10 animate-in fade-in zoom-in duration-700"
+            onMouseEnter={() => leftHeroBanner.setIsPaused(true)}
+            onMouseLeave={() => leftHeroBanner.setIsPaused(false)}
+          >
+            {leftHeroBanner.activeItem.linkUrl ? (
               <a
-                href={heroImages.leftLinkUrl}
+                href={leftHeroBanner.activeItem.linkUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block group hover:scale-[1.02] transition-transform"
                 title="Xem liên kết tài trợ"
               >
                 <img
-                  src={heroImages.leftUrl}
+                  key={`${leftHeroBanner.activeItem.id}-${leftHeroBanner.activeIndex}`}
+                  src={leftHeroBanner.activeItem.imageUrl}
                   alt="Trái"
                   loading="lazy"
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none"
+                  className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none animate-in fade-in duration-300"
                   draggable="false"
                   onContextMenu={(e) => e.preventDefault()}
                 />
               </a>
             ) : (
               <img
-                src={heroImages.leftUrl}
+                key={`${leftHeroBanner.activeItem.id}-${leftHeroBanner.activeIndex}`}
+                src={leftHeroBanner.activeItem.imageUrl}
                 alt="Trái"
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
-                className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none"
+                className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none animate-in fade-in duration-300"
                 draggable="false"
                 onContextMenu={(e) => e.preventDefault()}
               />
+            )}
+            {leftHeroBanner.totalCount > 1 && (
+              <div className="mt-1.5 flex items-center justify-center gap-1">
+                {heroLeftItems.map((item, idx) => (
+                  <button
+                    key={item.id || idx}
+                    type="button"
+                    onClick={() => leftHeroBanner.setActiveIndex(idx)}
+                    aria-label={`Ảnh hero trái ${idx + 1}`}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      idx === leftHeroBanner.activeIndex
+                        ? "w-4 bg-blue-500"
+                        : "w-1.5 bg-slate-400/50 hover:bg-slate-400"
+                    }`}
+                  />
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -1030,38 +992,61 @@ export default function Home() {
         </div>
 
         {/* Right Image (only mounted on lg+ viewports to prevent hidden mobile download) */}
-        {isLgDesktop && heroImages.rightUrl && (
-          <div className="hidden lg:block absolute right-8 xl:right-16 w-48 xl:w-64 z-10 animate-in fade-in zoom-in duration-700 delay-150">
-            {heroImages.rightLinkUrl ? (
+        {isLgDesktop && rightHeroBanner.activeItem?.imageUrl && (
+          <div
+            className="hidden lg:block absolute right-8 xl:right-16 w-48 xl:w-64 z-10 animate-in fade-in zoom-in duration-700 delay-150"
+            onMouseEnter={() => rightHeroBanner.setIsPaused(true)}
+            onMouseLeave={() => rightHeroBanner.setIsPaused(false)}
+          >
+            {rightHeroBanner.activeItem.linkUrl ? (
               <a
-                href={heroImages.rightLinkUrl}
+                href={rightHeroBanner.activeItem.linkUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block group hover:scale-[1.02] transition-transform"
                 title="Xem liên kết tài trợ"
               >
                 <img
-                  src={heroImages.rightUrl}
+                  key={`${rightHeroBanner.activeItem.id}-${rightHeroBanner.activeIndex}`}
+                  src={rightHeroBanner.activeItem.imageUrl}
                   alt="Phải"
                   loading="lazy"
                   decoding="async"
                   referrerPolicy="no-referrer"
-                  className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none"
+                  className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl select-none animate-in fade-in duration-300"
                   draggable="false"
                   onContextMenu={(e) => e.preventDefault()}
                 />
               </a>
             ) : (
               <img
-                src={heroImages.rightUrl}
+                key={`${rightHeroBanner.activeItem.id}-${rightHeroBanner.activeIndex}`}
+                src={rightHeroBanner.activeItem.imageUrl}
                 alt="Phải"
                 loading="lazy"
                 decoding="async"
                 referrerPolicy="no-referrer"
-                className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none"
+                className="w-full h-auto object-contain rounded-2xl drop-shadow-2xl pointer-events-none select-none animate-in fade-in duration-300"
                 draggable="false"
                 onContextMenu={(e) => e.preventDefault()}
               />
+            )}
+            {rightHeroBanner.totalCount > 1 && (
+              <div className="mt-1.5 flex items-center justify-center gap-1">
+                {heroRightItems.map((item, idx) => (
+                  <button
+                    key={item.id || idx}
+                    type="button"
+                    onClick={() => rightHeroBanner.setActiveIndex(idx)}
+                    aria-label={`Ảnh hero phải ${idx + 1}`}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      idx === rightHeroBanner.activeIndex
+                        ? "w-4 bg-blue-500"
+                        : "w-1.5 bg-slate-400/50 hover:bg-slate-400"
+                    }`}
+                  />
+                ))}
+              </div>
             )}
           </div>
         )}
