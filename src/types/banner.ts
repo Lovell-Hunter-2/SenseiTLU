@@ -47,6 +47,17 @@ export function withMascotVersion(src: string): string {
   return `${src}${separator}v=${MASCOT_ASSET_VERSION}`;
 }
 
+export type BannerRotateMode = 'auto' | 'weighted';
+export type PopupSwitchMode = 'weighted' | 'sequential';
+
+export interface BannerSlideItem {
+  id: string;
+  imageUrl: string;
+  linkUrl?: string;
+  weight?: number; // Percentage weight (0-100) for weighted random selection
+  title?: string;  // Optional per-item title (mainly for Pop-up)
+}
+
 export interface BannerConfig {
   // 0. Giao diện Web & Mascot chính (Admin đồng bộ toàn web)
   webTheme?: WebTheme;
@@ -55,8 +66,15 @@ export interface BannerConfig {
   // 1. Ảnh 2 bên ô tìm kiếm Trang chủ (Hero Home)
   heroLeftUrl?: string;
   heroLeftLinkUrl?: string;
+  heroLeftItems?: BannerSlideItem[];
+  heroLeftRotateMode?: BannerRotateMode;
+  heroLeftRotateSeconds?: number;
+
   heroRightUrl?: string;
   heroRightLinkUrl?: string;
+  heroRightItems?: BannerSlideItem[];
+  heroRightRotateMode?: BannerRotateMode;
+  heroRightRotateSeconds?: number;
 
   // Legacy fallback alias
   leftUrl?: string;
@@ -67,18 +85,30 @@ export interface BannerConfig {
   // 2. Banner dọc 2 bên lề (Desktop Skyscraper Side Banners - Subject & Ultrawide)
   sideLeftUrl?: string;
   sideLeftLinkUrl?: string;
+  sideLeftItems?: BannerSlideItem[];
+  sideLeftRotateMode?: BannerRotateMode;
+  sideLeftRotateSeconds?: number;
+
   sideRightUrl?: string;
   sideRightLinkUrl?: string;
+  sideRightItems?: BannerSlideItem[];
+  sideRightRotateMode?: BannerRotateMode;
+  sideRightRotateSeconds?: number;
 
   // 3. Banner ngang điện thoại (Mobile Horizontal Banner)
   mobileBannerUrl?: string;
   mobileBannerLinkUrl?: string;
+  mobileBannerItems?: BannerSlideItem[];
+  mobileBannerRotateMode?: BannerRotateMode;
+  mobileBannerRotateSeconds?: number;
 
   // 4. Quảng cáo Pop-up
   popupEnabled?: boolean;
   popupImageUrl?: string;
   popupLinkUrl?: string;
   popupTitle?: string;
+  popupItems?: BannerSlideItem[];
+  popupSwitchMode?: PopupSwitchMode;
   popupTriggerType?: 'time' | 'docs' | 'entry';
   popupFrequency?: number; // Minutes for 'time', click count for 'docs', seconds for 'entry'
   updatedAt?: any;
@@ -89,22 +119,39 @@ export const DEFAULT_BANNER_CONFIG: BannerConfig = {
   mainMascot: DEFAULT_MAIN_MASCOT,
   heroLeftUrl: '',
   heroLeftLinkUrl: '',
+  heroLeftItems: [],
+  heroLeftRotateMode: 'auto',
+  heroLeftRotateSeconds: 5,
   heroRightUrl: '',
   heroRightLinkUrl: '',
+  heroRightItems: [],
+  heroRightRotateMode: 'auto',
+  heroRightRotateSeconds: 5,
   leftUrl: '',
   leftLinkUrl: '',
   rightUrl: '',
   rightLinkUrl: '',
   sideLeftUrl: '',
   sideLeftLinkUrl: '',
+  sideLeftItems: [],
+  sideLeftRotateMode: 'auto',
+  sideLeftRotateSeconds: 5,
   sideRightUrl: '',
   sideRightLinkUrl: '',
+  sideRightItems: [],
+  sideRightRotateMode: 'auto',
+  sideRightRotateSeconds: 5,
   mobileBannerUrl: '',
   mobileBannerLinkUrl: '',
+  mobileBannerItems: [],
+  mobileBannerRotateMode: 'auto',
+  mobileBannerRotateSeconds: 5,
   popupEnabled: false,
   popupImageUrl: '',
   popupLinkUrl: '',
   popupTitle: '',
+  popupItems: [],
+  popupSwitchMode: 'weighted',
   popupTriggerType: 'time',
   popupFrequency: 15,
 };
