@@ -13,7 +13,7 @@ export default function MobileHorizontalBanner({ className = '' }: MobileHorizon
   const config = useBannerConfig();
 
   const items = useMemo(() => getBannerItems(config, 'mobileBanner'), [config]);
-  const { activeItem, activeIndex, totalCount, setActiveIndex, setIsPaused } =
+  const { activeItem, activeIndex, visitedIndices, totalCount, setActiveIndex, setIsPaused } =
     useBannerRotation(
       items,
       config.mobileBannerRotateMode || 'auto',
@@ -32,16 +32,26 @@ export default function MobileHorizontalBanner({ className = '' }: MobileHorizon
       <div className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-xs text-[10px] font-bold uppercase tracking-wider text-amber-400 border border-amber-500/20">
         Tài trợ
       </div>
-      <div className="w-full flex items-center justify-center bg-slate-950">
-        <img
-          key={`${activeItem.id}-${activeIndex}`}
-          src={activeItem.imageUrl}
-          alt="Quảng cáo"
-          loading="lazy"
-          decoding="async"
-          className="w-full h-auto max-h-32 object-cover object-center transition-transform duration-300 group-hover:scale-[1.01] animate-in fade-in duration-300"
-          referrerPolicy="no-referrer"
-        />
+      <div className="relative w-full flex items-center justify-center bg-slate-950 overflow-hidden">
+        {items.map((item, idx) => {
+          const isActive = idx === activeIndex;
+          if (!isActive && !visitedIndices.has(idx)) return null;
+          return (
+            <img
+              key={item.id || idx}
+              src={item.imageUrl}
+              alt="Quảng cáo"
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className={
+                isActive
+                  ? 'relative z-[1] w-full h-auto max-h-32 object-cover object-center transition-all duration-300 group-hover:scale-[1.01] opacity-100'
+                  : 'absolute inset-0 z-0 w-full h-full object-cover object-center opacity-0 pointer-events-none transition-opacity duration-300'
+              }
+            />
+          );
+        })}
       </div>
       {totalCount > 1 && (
         <div
