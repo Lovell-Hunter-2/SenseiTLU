@@ -49,6 +49,7 @@ export function withMascotVersion(src: string): string {
 
 export type BannerRotateMode = 'auto' | 'weighted';
 export type PopupSwitchMode = 'weighted' | 'sequential';
+export type BannerShardKey = 'sides' | 'hero' | 'mobile' | 'popup';
 
 export interface BannerSlideItem {
   id: string;
@@ -62,6 +63,7 @@ export interface BannerConfig {
   // 0. Giao diện Web & Mascot chính (Admin đồng bộ toàn web)
   webTheme?: WebTheme;
   mainMascot?: string;
+  bannerShards?: BannerShardKey[]; // Auto-populated only when total config overflows single doc limit
 
   // 1. Ảnh 2 bên ô tìm kiếm Trang chủ (Hero Home)
   heroLeftUrl?: string;
