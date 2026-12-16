@@ -1,10 +1,59 @@
 import { useEffect, useMemo, useState } from 'react';
+import { doc, getDoc, Firestore } from 'firebase/firestore';
 import {
   BannerConfig,
   BannerRotateMode,
+  BannerShardKey,
   BannerSlideItem,
   PopupSwitchMode,
 } from '../types/banner';
+
+export const BANNER_SHARD_DOC_IDS: Record<BannerShardKey, string> = {
+  sides: 'banner_slot_sides',
+  hero: 'banner_slot_hero',
+  mobile: 'banner_slot_mobile',
+  popup: 'banner_slot_popup',
+};
+
+export const BANNER_SHARD_KEYS: BannerShardKey[] = ['sides', 'hero', 'mobile', 'popup'];
+
+export function estimateJsonBytes(value: unknown): number {
+  try {
+    return new Blob([JSON.stringify(value)]).size;
+  } catch {
+    return 0;
+  }
+}
+
+export async function hydrateBannerShards(
+  db: Firestore,
+  baseData: Partial<BannerConfig>
+): Promise<Partial<BannerConfig>> {
+  const shards = Array.isArray(baseData?.bannerShards)
+    ? baseData.bannerShards.filter((k): k is BannerShardKey => k in BANNER_SHARD_DOC_IDS)
+    : [];
+
+  if (shards.length === 0) return baseData;
+
+  const shardSnaps = await Promise.all(
+    shards.map(async (key) => {
+      try {
+        const snap = await getDoc(doc(db, 'settings', BANNER_SHARD_DOC_IDS[key]));
+        return snap.exists() ? (snap.data() as Partial<BannerConfig>) : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  let merged: Partial<BannerConfig> = { ...baseData };
+  for (const part of shardSnaps) {
+    if (part) {
+      merged = { ...merged, ...part };
+    }
+  }
+  return merged;
+}
 
 export type BannerSlotKey =
   | 'sideLeft'
