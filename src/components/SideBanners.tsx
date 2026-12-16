@@ -33,7 +33,7 @@ export function SideBannerColumn({
       ? config.sideLeftRotateSeconds || 5
       : config.sideRightRotateSeconds || 5;
 
-  const { activeItem, activeIndex, totalCount, setActiveIndex, setIsPaused } =
+  const { activeItem, activeIndex, visitedIndices, totalCount, setActiveIndex, setIsPaused } =
     useBannerRotation(items, rotateMode, rotateSeconds);
 
   // Never mount or download side banner images on viewports where the column is hidden
@@ -41,15 +41,25 @@ export function SideBannerColumn({
 
   const content = (
     <div className="relative group w-full rounded-2xl overflow-hidden border border-slate-200/40 dark:border-slate-800/80 shadow-2xl bg-slate-900/20 backdrop-blur-xs transition-all duration-300 hover:shadow-blue-500/10 hover:border-slate-700/80">
-      <img
-        key={`${activeItem.id}-${activeIndex}`}
-        src={activeItem.imageUrl}
-        alt={`Banner ${side === 'left' ? 'Trái' : 'Phải'}`}
-        loading="lazy"
-        decoding="async"
-        className="w-full h-auto max-h-[86vh] object-contain object-top transition-transform duration-500 group-hover:scale-[1.015] animate-in fade-in duration-300"
-        referrerPolicy="no-referrer"
-      />
+      {items.map((item, idx) => {
+        const isActive = idx === activeIndex;
+        if (!isActive && !visitedIndices.has(idx)) return null;
+        return (
+          <img
+            key={item.id || idx}
+            src={item.imageUrl}
+            alt={`Banner ${side === 'left' ? 'Trái' : 'Phải'}`}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className={
+              isActive
+                ? 'relative z-[1] w-full h-auto max-h-[86vh] object-contain object-top transition-all duration-500 group-hover:scale-[1.015] opacity-100'
+                : 'absolute inset-0 z-0 w-full h-full object-contain object-top opacity-0 pointer-events-none transition-opacity duration-500'
+            }
+          />
+        );
+      })}
       {totalCount > 1 && (
         <div
           className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 px-2 py-1 rounded-full bg-slate-950/70 backdrop-blur-xs border border-white/10"
