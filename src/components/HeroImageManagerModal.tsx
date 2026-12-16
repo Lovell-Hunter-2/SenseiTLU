@@ -1266,117 +1266,6 @@ function HeroImageManagerModalContent({
     };
   }, [isOpen, inline, selectedMascotSrc]);
 
-  useEffect(() => {
-    if (isOpen || inline) {
-      const fetchImages = async () => {
-        try {
-          const docRef = doc(db, "settings", "heroImages");
-          const docSnap = await getDoc(docRef);
-          if (docSnap.exists()) {
-            const data = docSnap.data() as Partial<BannerConfig>;
-            const heroLeftUrl = data.heroLeftUrl || data.leftUrl || '';
-            const heroLeftLinkUrl = data.heroLeftLinkUrl || data.leftLinkUrl || '';
-            const heroRightUrl = data.heroRightUrl || data.rightUrl || '';
-            const heroRightLinkUrl = data.heroRightLinkUrl || data.rightLinkUrl || '';
-            const sideLeftUrl = data.sideLeftUrl || '';
-            const sideLeftLinkUrl = data.sideLeftLinkUrl || '';
-            const sideRightUrl = data.sideRightUrl || '';
-            const sideRightLinkUrl = data.sideRightLinkUrl || '';
-            const mobileBannerUrl = data.mobileBannerUrl || '';
-            const mobileBannerLinkUrl = data.mobileBannerLinkUrl || '';
-            const popupImageUrl = data.popupImageUrl || '';
-            const popupLinkUrl = data.popupLinkUrl || '';
-            const popupTitle = data.popupTitle || '';
-
-            setForm({
-              ...DEFAULT_BANNER_CONFIG,
-              ...data,
-              webTheme: data.webTheme === 'christmas' ? 'christmas' : 'default',
-              mainMascot: normalizeMascotSrc(data.mainMascot),
-              heroLeftUrl,
-              heroLeftLinkUrl,
-              heroLeftItems: normalizeEditableBannerItems(
-                data.heroLeftItems,
-                heroLeftUrl,
-                heroLeftLinkUrl
-              ),
-              heroLeftRotateMode: data.heroLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
-              heroLeftRotateSeconds: Number(data.heroLeftRotateSeconds) >= 2 ? Number(data.heroLeftRotateSeconds) : 5,
-
-              heroRightUrl,
-              heroRightLinkUrl,
-              heroRightItems: normalizeEditableBannerItems(
-                data.heroRightItems,
-                heroRightUrl,
-                heroRightLinkUrl
-              ),
-              heroRightRotateMode: data.heroRightRotateMode === 'weighted' ? 'weighted' : 'auto',
-              heroRightRotateSeconds: Number(data.heroRightRotateSeconds) >= 2 ? Number(data.heroRightRotateSeconds) : 5,
-
-              sideLeftUrl,
-              sideLeftLinkUrl,
-              sideLeftItems: normalizeEditableBannerItems(
-                data.sideLeftItems,
-                sideLeftUrl,
-                sideLeftLinkUrl
-              ),
-              sideLeftRotateMode: data.sideLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
-              sideLeftRotateSeconds: Number(data.sideLeftRotateSeconds) >= 2 ? Number(data.sideLeftRotateSeconds) : 5,
-
-              sideRightUrl,
-              sideRightLinkUrl,
-              sideRightItems: normalizeEditableBannerItems(
-                data.sideRightItems,
-                sideRightUrl,
-                sideRightLinkUrl
-              ),
-              sideRightRotateMode: data.sideRightRotateMode === 'weighted' ? 'weighted' : 'auto',
-              sideRightRotateSeconds: Number(data.sideRightRotateSeconds) >= 2 ? Number(data.sideRightRotateSeconds) : 5,
-
-              mobileBannerUrl,
-              mobileBannerLinkUrl,
-              mobileBannerItems: normalizeEditableBannerItems(
-                data.mobileBannerItems,
-                mobileBannerUrl,
-                mobileBannerLinkUrl
-              ),
-              mobileBannerRotateMode: data.mobileBannerRotateMode === 'weighted' ? 'weighted' : 'auto',
-              mobileBannerRotateSeconds: Number(data.mobileBannerRotateSeconds) >= 2 ? Number(data.mobileBannerRotateSeconds) : 5,
-
-              popupEnabled: Boolean(data.popupEnabled),
-              popupImageUrl,
-              popupLinkUrl,
-              popupTitle,
-              popupItems: normalizeEditableBannerItems(
-                data.popupItems,
-                popupImageUrl,
-                popupLinkUrl,
-                popupTitle
-              ),
-              popupSwitchMode: data.popupSwitchMode === 'sequential' ? 'sequential' : 'weighted',
-              popupTriggerType: data.popupTriggerType || 'time',
-              popupFrequency: Number(data.popupFrequency) || 15,
-            });
-          }
-        } catch (e) {
-          console.error("Error fetching hero/banner config:", e);
-        }
-      };
-      fetchImages();
-    }
-  }, [isOpen, inline]);
-
-  const estimatedBytes = useMemo(() => {
-    try {
-      return new Blob([JSON.stringify(form)]).size;
-    } catch {
-      return 0;
-    }
-  }, [form]);
-  const estimatedKB = Math.round(estimatedBytes / 1024);
-
-  if (!isOpen && !inline) return null;
-
   const cleanItemsForSave = (items?: BannerSlideItem[]): BannerSlideItem[] => {
     if (!Array.isArray(items)) return [];
     return items
@@ -1393,12 +1282,226 @@ function HeroImageManagerModalContent({
       }));
   };
 
+  // Never duplicate large base64 data URLs inside legacy flat fields (saves 50-66% Firestore doc size!)
+  const scalarFallbackUrl = (items: BannerSlideItem[]): string => {
+    const first = items[0]?.imageUrl || '';
+    return first.startsWith('data:') ? '' : first;
+  };
+
+  const buildSavePayload = (source: BannerConfig): BannerConfig => {
+    const heroLeftItems = cleanItemsForSave(source.heroLeftItems);
+    const heroRightItems = cleanItemsForSave(source.heroRightItems);
+    const sideLeftItems = cleanItemsForSave(source.sideLeftItems);
+    const sideRightItems = cleanItemsForSave(source.sideRightItems);
+    const mobileBannerItems = cleanItemsForSave(source.mobileBannerItems);
+    const popupItems = cleanItemsForSave(source.popupItems);
+
+    const heroLeftUrl = scalarFallbackUrl(heroLeftItems);
+    const heroLeftLinkUrl = heroLeftUrl ? (heroLeftItems[0]?.linkUrl || '') : '';
+    const heroRightUrl = scalarFallbackUrl(heroRightItems);
+    const heroRightLinkUrl = heroRightUrl ? (heroRightItems[0]?.linkUrl || '') : '';
+    const sideLeftUrl = scalarFallbackUrl(sideLeftItems);
+    const sideLeftLinkUrl = sideLeftUrl ? (sideLeftItems[0]?.linkUrl || '') : '';
+    const sideRightUrl = scalarFallbackUrl(sideRightItems);
+    const sideRightLinkUrl = sideRightUrl ? (sideRightItems[0]?.linkUrl || '') : '';
+    const mobileBannerUrl = scalarFallbackUrl(mobileBannerItems);
+    const mobileBannerLinkUrl = mobileBannerUrl ? (mobileBannerItems[0]?.linkUrl || '') : '';
+    const popupImageUrl = scalarFallbackUrl(popupItems);
+    const popupLinkUrl = popupImageUrl ? (popupItems[0]?.linkUrl || '') : '';
+
+    const safeSec = (val?: number) => {
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 2 ? Math.min(300, Math.round(n)) : 5;
+    };
+
+    return {
+      ...source,
+      webTheme: source.webTheme === 'christmas' ? 'christmas' : 'default',
+      mainMascot: normalizeMascotSrc(source.mainMascot),
+
+      heroLeftItems,
+      heroLeftRotateMode: source.heroLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+      heroLeftRotateSeconds: safeSec(source.heroLeftRotateSeconds),
+      heroLeftUrl,
+      heroLeftLinkUrl,
+      leftUrl: heroLeftUrl,
+      leftLinkUrl: heroLeftLinkUrl,
+
+      heroRightItems,
+      heroRightRotateMode: source.heroRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+      heroRightRotateSeconds: safeSec(source.heroRightRotateSeconds),
+      heroRightUrl,
+      heroRightLinkUrl,
+      rightUrl: heroRightUrl,
+      rightLinkUrl: heroRightLinkUrl,
+
+      sideLeftItems,
+      sideLeftRotateMode: source.sideLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+      sideLeftRotateSeconds: safeSec(source.sideLeftRotateSeconds),
+      sideLeftUrl,
+      sideLeftLinkUrl,
+
+      sideRightItems,
+      sideRightRotateMode: source.sideRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+      sideRightRotateSeconds: safeSec(source.sideRightRotateSeconds),
+      sideRightUrl,
+      sideRightLinkUrl,
+
+      mobileBannerItems,
+      mobileBannerRotateMode: source.mobileBannerRotateMode === 'weighted' ? 'weighted' : 'auto',
+      mobileBannerRotateSeconds: safeSec(source.mobileBannerRotateSeconds),
+      mobileBannerUrl,
+      mobileBannerLinkUrl,
+
+      popupItems,
+      popupSwitchMode: source.popupSwitchMode === 'sequential' ? 'sequential' : 'weighted',
+      popupImageUrl,
+      popupLinkUrl,
+    };
+  };
+
+  useEffect(() => {
+    if (isOpen || inline) {
+      const fetchImages = async () => {
+        try {
+          const docRef = doc(db, "settings", "heroImages");
+          const docSnap = await getDoc(docRef);
+          if (docSnap.exists()) {
+            const data = docSnap.data() as Partial<BannerConfig>;
+            const rawHeroLeftUrl = data.heroLeftUrl || data.leftUrl || '';
+            const rawHeroLeftLinkUrl = data.heroLeftLinkUrl || data.leftLinkUrl || '';
+            const rawHeroRightUrl = data.heroRightUrl || data.rightUrl || '';
+            const rawHeroRightLinkUrl = data.heroRightLinkUrl || data.rightLinkUrl || '';
+            const rawSideLeftUrl = data.sideLeftUrl || '';
+            const rawSideLeftLinkUrl = data.sideLeftLinkUrl || '';
+            const rawSideRightUrl = data.sideRightUrl || '';
+            const rawSideRightLinkUrl = data.sideRightLinkUrl || '';
+            const rawMobileBannerUrl = data.mobileBannerUrl || '';
+            const rawMobileBannerLinkUrl = data.mobileBannerLinkUrl || '';
+            const rawPopupImageUrl = data.popupImageUrl || '';
+            const rawPopupLinkUrl = data.popupLinkUrl || '';
+            const popupTitle = data.popupTitle || '';
+
+            const heroLeftItems = normalizeEditableBannerItems(
+              data.heroLeftItems,
+              rawHeroLeftUrl,
+              rawHeroLeftLinkUrl
+            );
+            const heroRightItems = normalizeEditableBannerItems(
+              data.heroRightItems,
+              rawHeroRightUrl,
+              rawHeroRightLinkUrl
+            );
+            const sideLeftItems = normalizeEditableBannerItems(
+              data.sideLeftItems,
+              rawSideLeftUrl,
+              rawSideLeftLinkUrl
+            );
+            const sideRightItems = normalizeEditableBannerItems(
+              data.sideRightItems,
+              rawSideRightUrl,
+              rawSideRightLinkUrl
+            );
+            const mobileBannerItems = normalizeEditableBannerItems(
+              data.mobileBannerItems,
+              rawMobileBannerUrl,
+              rawMobileBannerLinkUrl
+            );
+            const popupItems = normalizeEditableBannerItems(
+              data.popupItems,
+              rawPopupImageUrl,
+              rawPopupLinkUrl,
+              popupTitle
+            );
+
+            setForm({
+              ...DEFAULT_BANNER_CONFIG,
+              ...data,
+              webTheme: data.webTheme === 'christmas' ? 'christmas' : 'default',
+              mainMascot: normalizeMascotSrc(data.mainMascot),
+
+              heroLeftItems,
+              heroLeftRotateMode: data.heroLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+              heroLeftRotateSeconds: Number(data.heroLeftRotateSeconds) >= 2 ? Number(data.heroLeftRotateSeconds) : 5,
+              heroLeftUrl: scalarFallbackUrl(heroLeftItems),
+              heroLeftLinkUrl: rawHeroLeftUrl.startsWith('data:') ? '' : rawHeroLeftLinkUrl,
+              leftUrl: scalarFallbackUrl(heroLeftItems),
+              leftLinkUrl: rawHeroLeftUrl.startsWith('data:') ? '' : rawHeroLeftLinkUrl,
+
+              heroRightItems,
+              heroRightRotateMode: data.heroRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+              heroRightRotateSeconds: Number(data.heroRightRotateSeconds) >= 2 ? Number(data.heroRightRotateSeconds) : 5,
+              heroRightUrl: scalarFallbackUrl(heroRightItems),
+              heroRightLinkUrl: rawHeroRightUrl.startsWith('data:') ? '' : rawHeroRightLinkUrl,
+              rightUrl: scalarFallbackUrl(heroRightItems),
+              rightLinkUrl: rawHeroRightUrl.startsWith('data:') ? '' : rawHeroRightLinkUrl,
+
+              sideLeftItems,
+              sideLeftRotateMode: data.sideLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
+              sideLeftRotateSeconds: Number(data.sideLeftRotateSeconds) >= 2 ? Number(data.sideLeftRotateSeconds) : 5,
+              sideLeftUrl: scalarFallbackUrl(sideLeftItems),
+              sideLeftLinkUrl: rawSideLeftUrl.startsWith('data:') ? '' : rawSideLeftLinkUrl,
+
+              sideRightItems,
+              sideRightRotateMode: data.sideRightRotateMode === 'weighted' ? 'weighted' : 'auto',
+              sideRightRotateSeconds: Number(data.sideRightRotateSeconds) >= 2 ? Number(data.sideRightRotateSeconds) : 5,
+              sideRightUrl: scalarFallbackUrl(sideRightItems),
+              sideRightLinkUrl: rawSideRightUrl.startsWith('data:') ? '' : rawSideRightLinkUrl,
+
+              mobileBannerItems,
+              mobileBannerRotateMode: data.mobileBannerRotateMode === 'weighted' ? 'weighted' : 'auto',
+              mobileBannerRotateSeconds: Number(data.mobileBannerRotateSeconds) >= 2 ? Number(data.mobileBannerRotateSeconds) : 5,
+              mobileBannerUrl: scalarFallbackUrl(mobileBannerItems),
+              mobileBannerLinkUrl: rawMobileBannerUrl.startsWith('data:') ? '' : rawMobileBannerLinkUrl,
+
+              popupEnabled: Boolean(data.popupEnabled),
+              popupImageUrl: scalarFallbackUrl(popupItems),
+              popupLinkUrl: rawPopupImageUrl.startsWith('data:') ? '' : rawPopupLinkUrl,
+              popupTitle,
+              popupItems,
+              popupSwitchMode: data.popupSwitchMode === 'sequential' ? 'sequential' : 'weighted',
+              popupTriggerType: data.popupTriggerType || 'time',
+              popupFrequency: Number(data.popupFrequency) || 15,
+            });
+          }
+        } catch (e) {
+          console.error("Error fetching hero/banner config:", e);
+        }
+      };
+      fetchImages();
+    }
+  }, [isOpen, inline]);
+
+  const estimatedBytes = useMemo(() => {
+    try {
+      const normalized = buildSavePayload(form);
+      return new Blob([JSON.stringify(normalized)]).size;
+    } catch {
+      return 0;
+    }
+  }, [form]);
+  const estimatedKB = Math.round(estimatedBytes / 1024);
+
+  const base64SlideCount = useMemo(() => {
+    const allLists = [
+      ...(form.heroLeftItems || []),
+      ...(form.heroRightItems || []),
+      ...(form.sideLeftItems || []),
+      ...(form.sideRightItems || []),
+      ...(form.mobileBannerItems || []),
+      ...(form.popupItems || []),
+    ];
+    return allLists.filter((item) => item?.imageUrl?.trim().startsWith('data:')).length;
+  }, [form]);
+
+  if (!isOpen && !inline) return null;
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (estimatedBytes > 950 * 1024) {
       setSaveFeedback({
         type: 'error',
-        message: `Tổng dung lượng cấu hình đang là ${estimatedKB} KB (vượt ngưỡng an toàn 950 KB của Firestore). Vui lòng dùng link ảnh ngoài hoặc Google Drive thay cho tải nhiều ảnh trực tiếp từ máy.`,
+        message: `Tổng dung lượng lưu Firestore đang là ${estimatedKB} KB (vượt giới hạn 950 KB/document). Hãy thay các ảnh tải trực tiếp từ máy bằng link URL ngoài (Google Drive, ImgBB, Cloudinary...) để dung lượng Firestore gần như 0 KB và không tốn băng thông Vercel.`,
       });
       return;
     }
@@ -1406,74 +1509,9 @@ function HeroImageManagerModalContent({
     setSaving(true);
     setSaveFeedback(null);
     try {
-      const heroLeftItems = cleanItemsForSave(form.heroLeftItems);
-      const heroRightItems = cleanItemsForSave(form.heroRightItems);
-      const sideLeftItems = cleanItemsForSave(form.sideLeftItems);
-      const sideRightItems = cleanItemsForSave(form.sideRightItems);
-      const mobileBannerItems = cleanItemsForSave(form.mobileBannerItems);
-      const popupItems = cleanItemsForSave(form.popupItems);
-
-      const heroLeftUrl = heroLeftItems[0]?.imageUrl || '';
-      const heroLeftLinkUrl = heroLeftItems[0]?.linkUrl || '';
-      const heroRightUrl = heroRightItems[0]?.imageUrl || '';
-      const heroRightLinkUrl = heroRightItems[0]?.linkUrl || '';
-      const sideLeftUrl = sideLeftItems[0]?.imageUrl || '';
-      const sideLeftLinkUrl = sideLeftItems[0]?.linkUrl || '';
-      const sideRightUrl = sideRightItems[0]?.imageUrl || '';
-      const sideRightLinkUrl = sideRightItems[0]?.linkUrl || '';
-      const mobileBannerUrl = mobileBannerItems[0]?.imageUrl || '';
-      const mobileBannerLinkUrl = mobileBannerItems[0]?.linkUrl || '';
-      const popupImageUrl = popupItems[0]?.imageUrl || '';
-      const popupLinkUrl = popupItems[0]?.linkUrl || '';
-
-      const safeSec = (val?: number) => {
-        const n = Number(val);
-        return Number.isFinite(n) && n >= 2 ? Math.min(300, Math.round(n)) : 5;
-      };
-
+      const cleanBase = buildSavePayload(form);
       const payload: BannerConfig = {
-        ...form,
-        webTheme: form.webTheme === 'christmas' ? 'christmas' : 'default',
-        mainMascot: normalizeMascotSrc(form.mainMascot),
-
-        heroLeftItems,
-        heroLeftRotateMode: form.heroLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
-        heroLeftRotateSeconds: safeSec(form.heroLeftRotateSeconds),
-        heroLeftUrl,
-        heroLeftLinkUrl,
-        leftUrl: heroLeftUrl,
-        leftLinkUrl: heroLeftLinkUrl,
-
-        heroRightItems,
-        heroRightRotateMode: form.heroRightRotateMode === 'weighted' ? 'weighted' : 'auto',
-        heroRightRotateSeconds: safeSec(form.heroRightRotateSeconds),
-        heroRightUrl,
-        heroRightLinkUrl,
-        rightUrl: heroRightUrl,
-        rightLinkUrl: heroRightLinkUrl,
-
-        sideLeftItems,
-        sideLeftRotateMode: form.sideLeftRotateMode === 'weighted' ? 'weighted' : 'auto',
-        sideLeftRotateSeconds: safeSec(form.sideLeftRotateSeconds),
-        sideLeftUrl,
-        sideLeftLinkUrl,
-
-        sideRightItems,
-        sideRightRotateMode: form.sideRightRotateMode === 'weighted' ? 'weighted' : 'auto',
-        sideRightRotateSeconds: safeSec(form.sideRightRotateSeconds),
-        sideRightUrl,
-        sideRightLinkUrl,
-
-        mobileBannerItems,
-        mobileBannerRotateMode: form.mobileBannerRotateMode === 'weighted' ? 'weighted' : 'auto',
-        mobileBannerRotateSeconds: safeSec(form.mobileBannerRotateSeconds),
-        mobileBannerUrl,
-        mobileBannerLinkUrl,
-
-        popupItems,
-        popupSwitchMode: form.popupSwitchMode === 'sequential' ? 'sequential' : 'weighted',
-        popupImageUrl,
-        popupLinkUrl,
+        ...cleanBase,
         updatedAt: serverTimestamp(),
       };
 
@@ -1482,13 +1520,13 @@ function HeroImageManagerModalContent({
       // Update form cleanly with sanitized arrays
       setForm((prev) => ({
         ...prev,
-        ...payload,
+        ...cleanBase,
         updatedAt: undefined,
       }));
 
       // Instantly update cache and dispatch live event across all open windows/tabs
       const broadcastPayload: BannerConfig = {
-        ...payload,
+        ...cleanBase,
         updatedAt: Date.now(),
       };
       setCachedData("hero_images_settings", broadcastPayload, CacheTTL.LONG);
@@ -1519,10 +1557,10 @@ function HeroImageManagerModalContent({
   };
 
   const compressBannerFile = (file: File, onDone: (base64: string) => void) => {
-    if (file.type === "image/gif" && file.size > 600 * 1024) {
+    if (file.type === "image/gif" && file.size > 400 * 1024) {
       setSaveFeedback({
         type: 'error',
-        message: 'Kích thước ảnh GIF quá lớn. Vui lòng chọn GIF dưới 600KB hoặc dán URL ảnh.',
+        message: 'Ảnh GIF tải trực tiếp phải dưới 400KB để tránh đầy Firestore. Với ảnh nặng hơn, hãy up lên Google Drive/ImgBB rồi dán link.',
       });
       onDone('');
       return;
@@ -1548,7 +1586,7 @@ function HeroImageManagerModalContent({
           let width = img.width;
           let height = img.height;
 
-          const MAX_SIZE = 1000;
+          const MAX_SIZE = 720;
           if (width > height) {
             if (width > MAX_SIZE) {
               height *= MAX_SIZE / width;
@@ -1566,7 +1604,7 @@ function HeroImageManagerModalContent({
           const ctx = canvas.getContext("2d");
           ctx?.drawImage(img, 0, 0, width, height);
 
-          const compressedBase64 = canvas.toDataURL("image/webp", 0.80);
+          const compressedBase64 = canvas.toDataURL("image/webp", 0.72);
           onDone(compressedBase64);
         };
         img.src = reader.result as string;
@@ -2456,23 +2494,31 @@ function HeroImageManagerModalContent({
           </div>
         )}
 
-        {/* Real-time notice & Document Size Indicator */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 text-xs text-blue-700 dark:text-blue-300">
-          <span>
-            <strong>Cập nhật tức thì:</strong> Mọi cài đặt giao diện, mascot 3D, banner và popup tại đây sẽ đồng bộ ngay lập tức lên toàn web mà <em>không cần bấm Đồng bộ hay Deploy</em>.
-          </span>
-          <span
-            className={`font-mono font-bold shrink-0 px-2 py-0.5 rounded-md border ${
-              estimatedBytes > 850 * 1024
-                ? 'bg-red-500/15 border-red-500/40 text-red-500'
-                : estimatedBytes > 650 * 1024
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-500'
-                : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-            }`}
-            title="Giới hạn lưu trữ tối đa của 1 document Firestore là ~950 KB"
-          >
-            Dung lượng cấu hình: {estimatedKB} KB / 950 KB
-          </span>
+        {/* Real-time notice & Firestore Document Size Indicator */}
+        <div className="space-y-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/40 text-xs text-blue-700 dark:text-blue-300">
+            <span>
+              <strong>Cập nhật tức thì:</strong> Mọi cài đặt giao diện, mascot 3D, banner và popup tại đây sẽ đồng bộ ngay lập tức lên toàn web mà <em>không cần bấm Đồng bộ hay Deploy</em>.
+            </span>
+            <span
+              className={`font-mono font-bold shrink-0 px-2 py-0.5 rounded-md border ${
+                estimatedBytes > 850 * 1024
+                  ? 'bg-red-500/15 border-red-500/40 text-red-500'
+                  : estimatedBytes > 550 * 1024
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-500'
+                  : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+              }`}
+              title="Giới hạn lưu trữ tối đa của 1 document Firestore là ~950 KB (không tính vào Vercel Transfer)"
+            >
+              Firestore Doc: {estimatedKB} KB / 950 KB
+            </span>
+          </div>
+
+          {base64SlideCount > 0 && (
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+              💡 Đang có <strong>{base64SlideCount} ảnh</strong> tải trực tiếp từ máy (lưu dạng text vào Firestore nên tốn dung lượng trong ngưỡng 950 KB ở trên). Nếu gắn nhiều banner xoay vòng, khuyên dùng nút <strong>Drive</strong> hoặc dán URL ảnh (ImgBB / Cloudinary...) để Firestore gần như <strong>0 KB</strong> và <strong>không tốn Vercel Data Transfer</strong>.
+            </div>
+          )}
         </div>
 
         {/* Actions */}
