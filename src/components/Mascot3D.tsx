@@ -466,7 +466,7 @@ export const Mascot3D: React.FC<Mascot3DProps> = ({ className = "", trackMouse =
       >
         {hasModelError ? (
           <img
-            src="/avt_tlu%20(remove).png"
+            src="/senseitlu_main%20(removed).png"
             alt="Capybara Mascot"
             loading="lazy"
             decoding="async"
