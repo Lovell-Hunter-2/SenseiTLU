@@ -95,9 +95,9 @@ export default function MaintenanceScreen({ config, onRefresh }: MaintenanceScre
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 border border-amber-500/25 text-amber-300 shadow-xs">
                 <img
-                  src="/avt_tlu (remove).png"
+                  src="/senseitlu_192x192%20(removed).png"
                   alt="SenseiTLU Logo"
-                  className="w-4 h-4 rounded-full object-contain shrink-0"
+                  className="w-4 h-4 rounded-sm object-contain shrink-0"
                 />
                 <span>Nâng Cấp Hệ Thống SenseiTLU</span>
               </div>
