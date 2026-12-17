@@ -8,13 +8,13 @@
   "theme_color": "#2563eb",
   "icons": [
     {
-      "src": "/pwa-192x192.png",
+      "src": "/senseitlu_192x192%20(removed).png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/pwa-512x512.png",
+      "src": "/senseitlu_512x512%20(removed).png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
