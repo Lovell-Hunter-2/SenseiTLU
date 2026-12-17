@@ -784,7 +784,7 @@ export default function Home() {
       >
         {!watermarkImgFailed ? (
           <img
-            src="/avt_tlu%20(remove).png"
+            src="/senseitlu_main%20(removed).png"
             alt=""
             loading="lazy"
             decoding="async"
