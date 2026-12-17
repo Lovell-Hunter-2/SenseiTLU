@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { doc, getDoc, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { BannerConfig, DEFAULT_BANNER_CONFIG, normalizeMascotSrc } from '../types/banner';
 import { getCachedData, setCachedData, CacheTTL } from '../services/cacheService';
@@ -7,8 +7,24 @@ import { useAuth } from '../contexts/AuthContext';
 import { hydrateBannerShards } from '../utils/bannerRotation';
 
 const CACHE_KEY = 'sensei_banner_config_v2';
-const THROTTLE_MS = 60 * 60 * 1000; // 1 hour per session
+const LAST_CHECK_KEY = 'sensei_banner_last_check_v2';
+const STUDENT_THROTTLE_MS = 6 * 60 * 60 * 1000; // 6 hours across all tabs/reloads
+const ADMIN_THROTTLE_MS = 15 * 60 * 1000; // 15 minutes for admin (edits reflect instantly via custom event)
 let inflightStudentFetch: Promise<BannerConfig | null> | null = null;
+
+function readLastCheck(): number {
+  try {
+    return Number(localStorage.getItem(LAST_CHECK_KEY) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+function writeLastCheck(ts: number): void {
+  try {
+    localStorage.setItem(LAST_CHECK_KEY, String(ts));
+  } catch {}
+}
 
 function sanitizeItems(raw?: any): BannerConfig['sideLeftItems'] {
   if (!Array.isArray(raw)) return [];
@@ -68,17 +84,15 @@ function fetchStudentBannerConfigOnce(): Promise<BannerConfig | null> {
         const raw = snap.data() as BannerConfig;
         const data = await hydrateBannerShards(db, raw);
         const merged = normalizeBannerConfig(data);
-        setCachedData(CACHE_KEY, merged, CacheTTL.LONG);
-        try {
-          sessionStorage.setItem('sensei_banner_last_check', String(Date.now()));
-        } catch (e) {}
+        setCachedData(CACHE_KEY, merged, CacheTTL.VERY_LONG);
+        writeLastCheck(Date.now());
         window.dispatchEvent(new CustomEvent('sensei_hero_images_updated', { detail: merged }));
         return merged;
       }
       return null;
     })
     .catch((err) => {
-      console.warn('Student banner fetch error, fallback to cache:', err);
+      console.warn('Banner fetch error, fallback to cache:', err);
       return null;
     })
     .finally(() => {
@@ -102,49 +116,29 @@ export function useBannerConfig() {
       setConfig(normalizeBannerConfig(cached));
     }
 
-    // 2. Admin Live Listener vs Student Session Throttle (Exam Shield)
-    let unsubscribe = () => {};
+    // 2. LocalStorage-persisted fetch throttle (eliminates re-reads on new tabs/reloads and removes admin onSnapshot loop)
+    const now = Date.now();
+    const lastCheck = readLastCheck();
+    const throttleMs = isAdmin ? ADMIN_THROTTLE_MS : STUDENT_THROTTLE_MS;
 
-    if (isAdmin) {
-      unsubscribe = onSnapshot(
-        doc(db, 'settings', 'heroImages'),
-        async (snap) => {
-          if (snap.exists()) {
-            const raw = snap.data() as BannerConfig;
-            const hydrated = await hydrateBannerShards(db, raw);
-            const merged = normalizeBannerConfig(hydrated);
-            setConfig(merged);
-            setCachedData(CACHE_KEY, merged, CacheTTL.LONG);
-          }
-        },
-        (err) => console.warn('Admin banner live listener error:', err)
-      );
-    } else {
-      const now = Date.now();
-      let lastCheck = 0;
-      try {
-        lastCheck = Number(sessionStorage.getItem('sensei_banner_last_check') || 0);
-      } catch (e) {}
-
-      if (!cached || now - lastCheck > THROTTLE_MS) {
-        fetchStudentBannerConfigOnce().then((merged) => {
-          if (merged) {
-            setConfig(merged);
-          }
-        });
-      }
+    if (!cached || now - lastCheck > throttleMs) {
+      fetchStudentBannerConfigOnce().then((merged) => {
+        if (merged) {
+          setConfig(merged);
+        }
+      });
     }
 
-    // 3. Local custom event listener for instant reflection across hooks/tabs
+    // 3. Local custom event listener for instant reflection across hooks/saves
     const handleLocalUpdate = (e: any) => {
       if (e.detail) {
+        writeLastCheck(Date.now());
         setConfig((prev) => normalizeBannerConfig({ ...prev, ...e.detail }));
       }
     };
     window.addEventListener('sensei_hero_images_updated', handleLocalUpdate);
 
     return () => {
-      unsubscribe();
       window.removeEventListener('sensei_hero_images_updated', handleLocalUpdate);
     };
   }, [isAdmin]);
