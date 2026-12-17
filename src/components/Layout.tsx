@@ -212,7 +212,7 @@ export default function Layout() {
                 className="p-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-blue-600 dark:text-blue-400 flex flex-col items-center justify-center"
                 title="Trợ lý AI"
               >
-                <img src="/avt_tlu (remove).png" alt="AI" className="w-[22px] h-[22px] object-contain rounded-b-[4px] drop-shadow-sm scale-110" />
+                <img src="/senseitlu_192x192%20(removed).png" alt="AI" className="w-[22px] h-[22px] object-contain rounded-[5px] drop-shadow-sm scale-110" />
                 <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 mt-1">AI</span>
               </button>
 
@@ -372,7 +372,7 @@ export default function Layout() {
                 className="p-1 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-blue-600 dark:text-blue-400 flex flex-col items-center justify-center"
                 title="Trợ lý AI"
               >
-                <img src="/avt_tlu (remove).png" alt="AI" className="w-[22px] h-[22px] object-contain rounded-b-[4px] drop-shadow-sm scale-110" />
+                <img src="/senseitlu_192x192%20(removed).png" alt="AI" className="w-[22px] h-[22px] object-contain rounded-[5px] drop-shadow-sm scale-110" />
                 <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 mt-1">AI</span>
               </button>
 
