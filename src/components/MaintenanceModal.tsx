@@ -130,6 +130,7 @@ export default function MaintenanceModal({ isOpen, onClose, onSaved }: Maintenan
       };
 
       await setDoc(doc(db, 'settings', 'maintenance'), configToSave, { merge: true });
+      window.dispatchEvent(new CustomEvent('sensei_maintenance_updated', { detail: configToSave }));
       if (overrideEnabled !== undefined) {
         setEnabled(overrideEnabled);
       }
