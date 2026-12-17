@@ -211,20 +211,32 @@ export default function SubjectDetail() {
     });
 
   useEffect(() => {
-    if (user && !isAdmin) {
-      const userRef = doc(db, 'users', user.uid);
-      const unsubscribe = onSnapshot(userRef, (userSnap) => {
-        if (userSnap.exists()) {
-          const data = userSnap.data();
-          if (data.documentPermissions) {
-            setUserPermissions(data.documentPermissions);
-          } else {
-            setUserPermissions([]);
-          }
-        }
-      });
-      return () => unsubscribe();
+    if (!user || isAdmin) return;
+    const permCacheKey = `user_perms_${user.uid}`;
+    const cachedPerms = getCachedData<any[]>(permCacheKey, false);
+    if (cachedPerms) {
+      setUserPermissions(cachedPerms);
+      return;
     }
+
+    let cancelled = false;
+    getDoc(doc(db, 'users', user.uid))
+      .then((userSnap) => {
+        if (cancelled) return;
+        const perms = userSnap.exists() && Array.isArray(userSnap.data().documentPermissions)
+          ? userSnap.data().documentPermissions
+          : [];
+        setUserPermissions(perms);
+        setCachedData(permCacheKey, perms, CacheTTL.SHORT);
+      })
+      .catch(() => {
+        const stale = getCachedData<any[]>(permCacheKey, true);
+        if (!cancelled && stale) setUserPermissions(stale);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [user, isAdmin]);
 
   const toggleFolder = (folderDoc: any) => {
@@ -470,26 +482,27 @@ export default function SubjectDetail() {
     return () => window.removeEventListener('sensei-catalog-updated', handleCatalogUpdated);
   }, [id]);
 
-  // Real-time Subject View Stats (for Admin)
+  // One-time Subject View Stats (for Admin) - avoids persistent onSnapshot real-time units
   useEffect(() => {
     if (!isAdmin || !id) return;
     const today = getVietnamDateString();
+    let cancelled = false;
 
-    const unsubTotal = onSnapshot(doc(db, 'analytics_subjects', id), (snap) => {
-      if (snap.exists()) {
-        setSubjectStats(prev => ({ ...prev, total: snap.data().views || 0 }));
-      }
-    }, (err) => console.error(err));
-
-    const unsubToday = onSnapshot(doc(db, 'analytics', `sub_today_${today}_${id}`), (snap) => {
-      if (snap.exists()) {
-        setSubjectStats(prev => ({ ...prev, today: snap.data().visits || 0 }));
-      }
-    }, (err) => console.error(err));
+    Promise.all([
+      getDoc(doc(db, 'analytics_subjects', id)),
+      getDoc(doc(db, 'analytics', `sub_today_${today}_${id}`)),
+    ])
+      .then(([totalSnap, todaySnap]) => {
+        if (cancelled) return;
+        setSubjectStats({
+          total: totalSnap.exists() ? totalSnap.data().views || 0 : 0,
+          today: todaySnap.exists() ? todaySnap.data().visits || 0 : 0,
+        });
+      })
+      .catch((err) => console.error(err));
 
     return () => {
-      unsubTotal();
-      unsubToday();
+      cancelled = true;
     };
   }, [isAdmin, id]);
 
