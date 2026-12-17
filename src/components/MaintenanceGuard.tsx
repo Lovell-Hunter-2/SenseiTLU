@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, Suspense, lazy } from 'react';
-import { doc, getDoc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   MaintenanceConfig,
@@ -11,15 +11,20 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { AlertTriangle, ArrowRight, Clock, Bell, X } from 'lucide-react';
 import { useLocation, Link } from 'react-router-dom';
+import { getCachedData, setCachedData, CacheTTL } from '../services/cacheService';
 
 const MaintenanceScreen = lazy(() => import('./MaintenanceScreen'));
 const MaintenanceModal = lazy(() => import('./MaintenanceModal'));
 
+const MAINTENANCE_CACHE_KEY = 'sensei_maintenance_cfg_v1';
+
 export default function MaintenanceGuard({ children }: { children: React.ReactNode }) {
   const { isAdmin, loading: authLoading } = useAuth();
   const location = useLocation();
-  const [config, setConfig] = useState<MaintenanceConfig | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [config, setConfig] = useState<MaintenanceConfig | null>(() =>
+    getCachedData<MaintenanceConfig>(MAINTENANCE_CACHE_KEY, true)
+  );
+  const [loading, setLoading] = useState(() => !getCachedData<MaintenanceConfig>(MAINTENANCE_CACHE_KEY, true));
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
   const [dismissScheduledNotice, setDismissScheduledNotice] = useState(false);
@@ -30,14 +35,23 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
     return () => clearInterval(interval);
   }, []);
 
-  const fetchConfig = useCallback(async () => {
+  const fetchConfig = useCallback(async (force = false) => {
+    if (!force) {
+      const fresh = getCachedData<MaintenanceConfig>(MAINTENANCE_CACHE_KEY, false);
+      if (fresh) {
+        setConfig(fresh);
+        setLoading(false);
+        return;
+      }
+    }
     try {
       const snap = await getDoc(doc(db, 'settings', 'maintenance'));
-      if (snap.exists()) {
-        setConfig(snap.data() as MaintenanceConfig);
-      } else {
-        setConfig({ enabled: false, startTime: '', endTime: '' });
-      }
+      const data: MaintenanceConfig = snap.exists()
+        ? (snap.data() as MaintenanceConfig)
+        : { enabled: false, startTime: '', endTime: '' };
+      setConfig(data);
+      // Cache for 5 min when normal, 1 min if active/scheduled so end-of-maintenance unlocks promptly
+      setCachedData(MAINTENANCE_CACHE_KEY, data, data.enabled ? 60 * 1000 : CacheTTL.SHORT);
     } catch (err) {
       console.warn('Không thể kiểm tra trạng thái bảo trì:', err);
     } finally {
@@ -46,25 +60,16 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
   }, []);
 
   useEffect(() => {
-    fetchConfig();
+    fetchConfig(false);
 
-    const unsub = onSnapshot(
-      doc(db, 'settings', 'maintenance'),
-      (snap) => {
-        if (snap.exists()) {
-          setConfig(snap.data() as MaintenanceConfig);
-        } else {
-          setConfig({ enabled: false, startTime: '', endTime: '' });
-        }
-        setLoading(false);
-      },
-      (error) => {
-        console.warn('Lỗi listener bảo trì:', error);
-        setLoading(false);
+    const handleUpdated = (e: any) => {
+      if (e?.detail) {
+        setConfig(e.detail);
+        setCachedData(MAINTENANCE_CACHE_KEY, e.detail, e.detail.enabled ? 60 * 1000 : CacheTTL.SHORT);
       }
-    );
-
-    return () => unsub();
+    };
+    window.addEventListener('sensei_maintenance_updated', handleUpdated);
+    return () => window.removeEventListener('sensei_maintenance_updated', handleUpdated);
   }, [fetchConfig]);
 
   // If user is admin and maintenance has expired past endTime, clean up Firestore enabled flag
@@ -72,10 +77,16 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
     if (!isAdmin || !config || !config.enabled) return;
     const endMs = parseMaintenanceDate(config.endTime);
     if (endMs !== null && nowMs >= endMs) {
+      const disabledCfg = { ...config, enabled: false, autoDisabledAt: new Date().toISOString() };
       updateDoc(doc(db, 'settings', 'maintenance'), {
         enabled: false,
-        autoDisabledAt: new Date().toISOString(),
-      }).catch((err) => console.warn('Lỗi tự động tắt bảo trì:', err));
+        autoDisabledAt: disabledCfg.autoDisabledAt,
+      })
+        .then(() => {
+          setConfig(disabledCfg);
+          setCachedData(MAINTENANCE_CACHE_KEY, disabledCfg, CacheTTL.SHORT);
+        })
+        .catch((err) => console.warn('Lỗi tự động tắt bảo trì:', err));
     }
   }, [isAdmin, config, nowMs]);
 
@@ -149,7 +160,7 @@ export default function MaintenanceGuard({ children }: { children: React.ReactNo
     // Non-admin visitor is gated by the maintenance screen
     return (
       <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
-        <MaintenanceScreen config={config!} onRefresh={fetchConfig} />
+        <MaintenanceScreen config={config!} onRefresh={() => fetchConfig(true)} />
       </Suspense>
     );
   }
