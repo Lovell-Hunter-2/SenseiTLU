@@ -160,15 +160,15 @@ export function useActivityLogger() {
           }
         }
 
-        // Chống spam ghi hoạt động trùng lặp trong cùng 1 phiên:
+        // Chống spam ghi hoạt động trùng lặp (kể cả khi mở nhiều tab):
         // Nếu người dùng lướt qua lại cùng 1 môn hoặc 1 trang trong vòng 10 phút, không ghi thêm dòng log thừa
-        const sessionActKey = `sensei_act_${user.uid}_${location.pathname}`;
-        const lastActTime = sessionStorage.getItem(sessionActKey);
+        const actKey = `sensei_act_${user.uid}_${location.pathname}`;
+        const lastActTime = localStorage.getItem(actKey);
         const now = Date.now();
         if (lastActTime && now - Number(lastActTime) < 10 * 60 * 1000) {
           return;
         }
-        sessionStorage.setItem(sessionActKey, String(now));
+        localStorage.setItem(actKey, String(now));
 
         await addDoc(collection(db, 'users', user.uid, 'activities'), {
           type: 'page_view',
