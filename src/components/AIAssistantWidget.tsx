@@ -162,10 +162,10 @@ export function AIAssistantWidget() {
               className="w-16 h-16 bg-white dark:bg-slate-800 text-white rounded-full shadow-lg flex items-center justify-center relative shadow-blue-500/30 transition-transform group-hover:scale-105 pointer-events-none"
             >
               <img 
-                src="/avt_tlu (remove).png" 
+                src="/senseitlu_192x192%20(removed).png" 
                 alt="AI" 
                 draggable={false}
-                className="w-[50px] h-[50px] object-contain rounded-b-2xl drop-shadow-sm scale-110 pointer-events-none" 
+                className="w-[50px] h-[50px] object-contain rounded-2xl drop-shadow-sm scale-110 pointer-events-none" 
               />
             </div>
             <span className="bg-slate-800 text-white text-[10px] font-bold px-2 py-0.5 rounded-full opacity-90 shadow-sm pointer-events-none">
