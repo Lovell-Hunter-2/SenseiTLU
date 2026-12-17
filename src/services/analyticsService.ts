@@ -169,14 +169,14 @@ export async function logGlobalPageView() {
     const now = new Date();
     const today = getVietnamDateString();
     
-    // Deduplicate per user session: count 1 visit per 30 minutes in this session
-    const sessionKey = `sensei_visit_${today}`;
-    const lastVisit = sessionStorage.getItem(sessionKey);
+    // Deduplicate across tabs/reloads: count 1 visit per 30 minutes per browser
+    const visitKey = `sensei_visit_${today}`;
+    const lastVisit = localStorage.getItem(visitKey);
     const currentTime = Date.now();
     if (lastVisit && currentTime - Number(lastVisit) < 30 * 60 * 1000) {
       return;
     }
-    sessionStorage.setItem(sessionKey, String(currentTime));
+    localStorage.setItem(visitKey, String(currentTime));
 
     // Convert to VN time for hourly tracking too
     const vnTime = new Date(now.getTime() + (7 * 60 * 60 * 1000));
@@ -218,14 +218,14 @@ export async function logSubjectView(subjectId: string, subjectName: string) {
     const vnTime = new Date(now.getTime() + (7 * 60 * 60 * 1000));
     const hour = vnTime.getUTCHours().toString().padStart(2, '0');
 
-    // Deduplicate per subject in session (1 view counted per 15 minutes)
-    const sessionKey = `sess_sub_${subjectId}`;
-    const lastView = sessionStorage.getItem(sessionKey);
+    // Deduplicate per subject across tabs (1 view counted per 15 minutes)
+    const subKey = `sess_sub_${subjectId}`;
+    const lastView = localStorage.getItem(subKey);
     const currentTime = Date.now();
     if (lastView && currentTime - Number(lastView) < 15 * 60 * 1000) {
       return;
     }
-    sessionStorage.setItem(sessionKey, String(currentTime));
+    localStorage.setItem(subKey, String(currentTime));
 
     // Total and timeframe subject views stored directly on subject doc (1 single write!)
     const subjectRef = doc(db, 'analytics_subjects', subjectId);
@@ -259,14 +259,14 @@ export async function logDocumentView(
       : docTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     if (!docId || docId === '-') return false;
 
-    // Deduplicate per document in session (1 view counted per 15 minutes)
-    const sessionKey = `sess_doc_${docId}`;
-    const lastView = sessionStorage.getItem(sessionKey);
+    // Deduplicate per document across tabs (1 view counted per 15 minutes)
+    const docViewKey = `sess_doc_${docId}`;
+    const lastView = localStorage.getItem(docViewKey);
     const currentTime = Date.now();
     if (lastView && currentTime - Number(lastView) < 15 * 60 * 1000) {
       return false;
     }
-    sessionStorage.setItem(sessionKey, String(currentTime));
+    localStorage.setItem(docViewKey, String(currentTime));
 
     // Total and timeframe document views stored directly on doc (1 single write!)
     const docRef = doc(db, 'analytics_documents', docId);
