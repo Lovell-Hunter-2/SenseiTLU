@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'senseitlu-static-v5';
-const IMAGE_CACHE = 'senseitlu-images-v1';
+const STATIC_CACHE = 'senseitlu-static-v6';
+const IMAGE_CACHE = 'senseitlu-images-v2';
 const GLB_CACHE = 'senseitlu-glb-v2';
 const DATA_CACHE = 'senseitlu-data-v1';
 
@@ -11,7 +11,7 @@ const MAX_DATA_ENTRIES = 12;
 const STATIC_ASSETS = [
   '/',
   '/manifest.json',
-  '/pwa-192x192.png',
+  '/senseitlu_192x192%20(removed).png',
 ];
 
 const MANAGED_CACHES = new Set([STATIC_CACHE, IMAGE_CACHE, GLB_CACHE, DATA_CACHE]);
