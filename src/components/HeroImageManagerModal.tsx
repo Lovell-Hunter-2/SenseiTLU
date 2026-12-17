@@ -116,6 +116,22 @@ const SHARD_FIELD_MAP: Record<BannerShardKey, (keyof BannerConfig)[]> = {
   ],
 };
 
+function normalizeExternalImageUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return trimmed;
+  // Auto-convert standard Google Drive share/view/uc links to reliable direct image CDN URL
+  const fileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (fileMatch?.[1]) {
+    return `https://lh3.googleusercontent.com/d/${fileMatch[1]}`;
+  }
+  const idMatch = trimmed.match(/drive\.google\.com\/(?:open|uc)\?[^#]*[?&]id=([a-zA-Z0-9_-]+)/) ||
+    trimmed.match(/drive\.google\.com\/(?:open|uc)\?id=([a-zA-Z0-9_-]+)/);
+  if (idMatch?.[1]) {
+    return `https://lh3.googleusercontent.com/d/${idMatch[1]}`;
+  }
+  return trimmed;
+}
+
 const CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID || "";
 
 interface Props {
@@ -157,7 +173,7 @@ const DrivePicker = ({ onPick }: { onPick: (url: string) => void }) => {
           .setCallback((data: any) => {
             if (data.action === (window as any).google.picker.Action.PICKED) {
               const file = data.docs[0];
-              onPick(`https://drive.google.com/uc?id=${file.id}`);
+              onPick(`https://lh3.googleusercontent.com/d/${file.id}`);
             }
           })
           .setOrigin(pickerOrigin)
@@ -1185,7 +1201,11 @@ const BannerSlotEditor = ({
                         type="text"
                         placeholder={imagePlaceholder}
                         value={item.imageUrl}
-                        onChange={(e) => handleUpdateItem(item.id, { imageUrl: e.target.value })}
+                        onChange={(e) =>
+                          handleUpdateItem(item.id, {
+                            imageUrl: normalizeExternalImageUrl(e.target.value),
+                          })
+                        }
                         className="w-full px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-950 text-sm outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
@@ -1335,7 +1355,7 @@ function HeroImageManagerModalContent({
       .filter((item) => item && typeof item.imageUrl === 'string' && item.imageUrl.trim().length > 0)
       .map((item, idx) => ({
         id: item.id || `slide_${idx}`,
-        imageUrl: item.imageUrl.trim(),
+        imageUrl: normalizeExternalImageUrl(item.imageUrl),
         linkUrl: (item.linkUrl || '').trim(),
         weight:
           typeof item.weight === 'number' && !Number.isNaN(item.weight)
@@ -1742,7 +1762,7 @@ function HeroImageManagerModalContent({
           let width = img.width;
           let height = img.height;
 
-          const MAX_SIZE = 720;
+          const MAX_SIZE = 640;
           if (width > height) {
             if (width > MAX_SIZE) {
               height *= MAX_SIZE / width;
@@ -1760,7 +1780,7 @@ function HeroImageManagerModalContent({
           const ctx = canvas.getContext("2d");
           ctx?.drawImage(img, 0, 0, width, height);
 
-          const compressedBase64 = canvas.toDataURL("image/webp", 0.72);
+          const compressedBase64 = canvas.toDataURL("image/webp", 0.65);
           onDone(compressedBase64);
         };
         img.src = reader.result as string;
@@ -2681,13 +2701,16 @@ function HeroImageManagerModalContent({
           </div>
 
           {(base64SlideCount > 0 || shardPlan.shardsToUse.length > 0) && (
-            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed space-y-1">
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed space-y-1.5">
               <div>
-                💡 Đang có <strong>{base64SlideCount} ảnh</strong> tải trực tiếp từ máy ({shardPlan.totalKB} KB) — <strong>không tốn Vercel Fast Data Transfer (0 KB)</strong> nhưng sẽ tính vào băng thông <strong>Firestore Network Egress</strong> (Free 10 GB/tháng): ước tính ~<strong>{((shardPlan.totalBytes * 1000) / (1024 * 1024 * 1024)).toFixed(2)} GB</strong> cho mỗi 1.000 lượt khách tải mới (đã cache 1 giờ/lần).
+                ⚠️ <strong>Cảnh báo Quota Firestore Enterprise:</strong> Đang có <strong>{base64SlideCount} ảnh tải từ máy</strong> ({shardPlan.totalKB} KB). Firestore Enterprise tính <strong>1 Write Unit / 1 KiB</strong> và <strong>1 Read Unit / 4 KiB</strong>, nên cấu hình này tốn ~<strong>{Math.max(1, Math.ceil(shardPlan.totalBytes / 1024)).toLocaleString('vi-VN')} Write Units</strong> mỗi lần bấm Lưu (Free 40k/ngày) và ~<strong>{Math.max(1, Math.ceil(shardPlan.totalBytes / 4096)).toLocaleString('vi-VN')} Read Units</strong> mỗi khách mới (Free 50k/ngày).
+              </div>
+              <div>
+                ✅ <strong>Cách khắc phục triệt để (0 tốn Firestore + 0 tốn Vercel):</strong> Upload ảnh lên <strong>ImgBB / Postimages / Cloudinary / Google Drive</strong> (nhớ bật chia sẻ công khai) rồi dán link vào ô URL — dung lượng Firestore sẽ tụt xuống còn <strong>~2 KB</strong> (~<strong>2 Writes</strong> / ~<strong>1 Read</strong>), chịu tải hàng chục nghìn lượt mỗi ngày!
               </div>
               {shardPlan.shardsToUse.length > 0 && (
                 <div>
-                  📦 Vì tổng dữ liệu vượt 780 KB, hệ thống đã <strong>tự động chia nhỏ</strong> sang {shardPlan.shardsToUse.length} khu vực riêng (mỗi khu vực chứa tối đa 950 KB) để lưu mượt mà. Nếu gắn thêm nhiều ảnh hơn nữa, hãy ưu tiên dùng <strong>Drive</strong> hoặc dán <strong>link ảnh ngoài (ImgBB / Cloudinary...)</strong> để Firestore chỉ tốn ~2–5 KB.
+                  📦 Hệ thống đang tự tách sang {shardPlan.shardsToUse.length} khu vực con để tránh lỗi vượt 1 MB/document.
                 </div>
               )}
             </div>
