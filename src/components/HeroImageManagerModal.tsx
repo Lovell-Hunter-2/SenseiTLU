@@ -1144,6 +1144,7 @@ interface BannerSlotEditorProps {
   popupSwitchMode?: PopupSwitchMode;
   onChangePopupSwitchMode?: (mode: PopupSwitchMode) => void;
   onCompressFile: (file: File, onDone: (base64: string) => void) => void;
+  onUploadError?: (msg: string) => void;
 }
 
 const BannerSlotEditor = ({
@@ -1162,6 +1163,7 @@ const BannerSlotEditor = ({
   popupSwitchMode = 'weighted',
   onChangePopupSwitchMode,
   onCompressFile,
+  onUploadError,
 }: BannerSlotEditorProps) => {
   const showWeightInputs =
     (kind === 'popup' && popupSwitchMode === 'weighted') ||
@@ -1457,8 +1459,31 @@ const BannerSlotEditor = ({
             >
               <Plus className="w-3.5 h-3.5" /> Thêm ảnh &amp; link
             </button>
+            {CLIENT_ID && (
+              <DriveDirectUploadButton
+                multiple={true}
+                label="Chọn ảnh máy → Drive (0 KB)"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-xs font-semibold cursor-pointer transition-colors"
+                onError={onUploadError}
+                onUploaded={(urls) => {
+                  const newSlides: BannerSlideItem[] = urls.map((url, i) => ({
+                    id: `${createBannerSlideId()}_drv_${i}`,
+                    imageUrl: url,
+                    linkUrl: '',
+                    weight:
+                      urls.length === 1
+                        ? 100
+                        : Math.max(10, Math.round(100 / urls.length)),
+                    title: '',
+                  }));
+                  if (newSlides.length > 0) {
+                    onChangeItems(newSlides);
+                  }
+                }}
+              />
+            )}
             <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold cursor-pointer">
-              <UploadCloud className="w-3.5 h-3.5" /> Tải ảnh từ thiết bị
+              <UploadCloud className="w-3.5 h-3.5" /> Tải nhanh (nén nhỏ)
               <input
                 type="file"
                 accept="image/*"
@@ -1618,6 +1643,7 @@ const BannerSlotEditor = ({
                       {CLIENT_ID && (
                         <DriveDirectUploadButton
                           label="Tải từ máy → Drive (0 KB)"
+                          onError={onUploadError}
                           onUploaded={(urls) => {
                             if (urls[0]) handleUpdateItem(item.id, { imageUrl: urls[0] });
                           }}
@@ -1669,6 +1695,7 @@ const BannerSlotEditor = ({
                 multiple={true}
                 label="Chọn nhiều ảnh máy → Drive (0 KB)"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-emerald-500/60 bg-emerald-50/60 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/30 text-xs font-bold transition-colors cursor-pointer"
+                onError={onUploadError}
                 onUploaded={(urls) => {
                   const totalAfter = items.length + urls.length;
                   const newSlides: BannerSlideItem[] = urls.map((url, i) => ({
@@ -2729,6 +2756,7 @@ function HeroImageManagerModalContent({
               rotateSeconds={form.sideLeftRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, sideLeftRotateSeconds: secs }))}
               onCompressFile={(file, cb) => compressBannerFile(file, cb, 'sides')}
+              onUploadError={(msg) => setSaveFeedback({ type: 'error', message: msg })}
             />
 
             <BannerSlotEditor
@@ -2744,6 +2772,7 @@ function HeroImageManagerModalContent({
               rotateSeconds={form.sideRightRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, sideRightRotateSeconds: secs }))}
               onCompressFile={(file, cb) => compressBannerFile(file, cb, 'sides')}
+              onUploadError={(msg) => setSaveFeedback({ type: 'error', message: msg })}
             />
           </div>
         )}
@@ -2795,6 +2824,7 @@ function HeroImageManagerModalContent({
               rotateSeconds={form.heroLeftRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, heroLeftRotateSeconds: secs }))}
               onCompressFile={(file, cb) => compressBannerFile(file, cb, 'hero')}
+              onUploadError={(msg) => setSaveFeedback({ type: 'error', message: msg })}
             />
 
             <BannerSlotEditor
@@ -2810,6 +2840,7 @@ function HeroImageManagerModalContent({
               rotateSeconds={form.heroRightRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, heroRightRotateSeconds: secs }))}
               onCompressFile={(file, cb) => compressBannerFile(file, cb, 'hero')}
+              onUploadError={(msg) => setSaveFeedback({ type: 'error', message: msg })}
             />
           </div>
         )}
@@ -2857,6 +2888,7 @@ function HeroImageManagerModalContent({
               rotateSeconds={form.mobileBannerRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, mobileBannerRotateSeconds: secs }))}
               onCompressFile={(file, cb) => compressBannerFile(file, cb, 'mobile')}
+              onUploadError={(msg) => setSaveFeedback({ type: 'error', message: msg })}
             />
           </div>
         )}
@@ -2936,6 +2968,7 @@ function HeroImageManagerModalContent({
                 popupSwitchMode={form.popupSwitchMode || 'weighted'}
                 onChangePopupSwitchMode={(mode) => setForm((prev) => ({ ...prev, popupSwitchMode: mode }))}
                 onCompressFile={(file, cb) => compressBannerFile(file, cb, 'popup')}
+                onUploadError={(msg) => setSaveFeedback({ type: 'error', message: msg })}
               />
 
               {/* Trigger Mechanism */}
@@ -3269,7 +3302,7 @@ function HeroImageManagerModalContent({
                 )}
               </div>
               <div>
-                ✅ <strong>Dùng ảnh tự thiết kế (customize) mà vẫn gần như 0 Reads Firestore:</strong> Bấm nút <strong>"Lên Drive (0 KB)"</strong> ngay trên từng khung ảnh (hoặc nút xanh <strong>"Đưa {base64SlideCount} ảnh lên Drive"</strong> ở trên) để web tự upload ảnh từ máy lên Google Drive của bạn &amp; tạo link công khai — Firestore tụt về <strong>~2 KB (1 Read/khách)</strong> và <strong>0 KB Vercel</strong>!
+                ✅ <strong>Dùng ảnh tự thiết kế (customize) mà vẫn gần như 0 Reads Firestore:</strong> Bấm nút <strong>"Tải từ máy → Drive (0 KB)"</strong> ngay trên từng khung ảnh (hoặc nút xanh <strong>"Đưa {base64SlideCount} ảnh lên Drive (0 KB)"</strong> ở trên) để web tự upload ảnh từ máy lên Google Drive của bạn &amp; tạo link công khai — Firestore tụt về <strong>~2 KB (1 Read/khách)</strong> và <strong>0 KB Vercel</strong>!
               </div>
               {shardPlan.shardsToUse.length > 0 && (
                 <div>
