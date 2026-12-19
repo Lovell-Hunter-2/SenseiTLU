@@ -8,7 +8,7 @@ import { hydrateBannerShards } from '../utils/bannerRotation';
 
 const CACHE_KEY = 'sensei_banner_config_v2';
 const LAST_CHECK_KEY = 'sensei_banner_last_check_v2';
-const STUDENT_THROTTLE_MS = 6 * 60 * 60 * 1000; // 6 hours across all tabs/reloads
+const STUDENT_THROTTLE_MS = 12 * 60 * 60 * 1000; // 12 hours across all tabs/reloads
 const ADMIN_THROTTLE_MS = 15 * 60 * 1000; // 15 minutes for admin (edits reflect instantly via custom event)
 let inflightStudentFetch: Promise<BannerConfig | null> | null = null;
 
@@ -73,31 +73,48 @@ function normalizeBannerConfig(raw?: Partial<BannerConfig> | null): BannerConfig
   };
 }
 
-function fetchStudentBannerConfigOnce(): Promise<BannerConfig | null> {
+function fetchStudentBannerConfigOnce(cached?: BannerConfig | null): Promise<BannerConfig | null> {
   if (inflightStudentFetch) {
     return inflightStudentFetch;
   }
 
-  inflightStudentFetch = getDoc(doc(db, 'settings', 'heroImages'))
-    .then(async (snap) => {
+  inflightStudentFetch = (async () => {
+    try {
+      // If we already have a cached config with a version, check the tiny ~50B meta doc (1 Read Unit) first
+      if (cached && cached.bannerMetaVersion) {
+        try {
+          const metaSnap = await getDoc(doc(db, 'settings', 'banner_meta'));
+          if (metaSnap.exists()) {
+            const remoteVersion = Number(metaSnap.data()?.version || 0);
+            if (remoteVersion > 0 && remoteVersion === cached.bannerMetaVersion) {
+              writeLastCheck(Date.now());
+              setCachedData(CACHE_KEY, cached, CacheTTL.DAY);
+              return cached;
+            }
+          }
+        } catch {
+          // Proceed to fallback or full fetch if meta read fails
+        }
+      }
+
+      const snap = await getDoc(doc(db, 'settings', 'heroImages'));
       if (snap.exists()) {
         const raw = snap.data() as BannerConfig;
         const data = await hydrateBannerShards(db, raw);
         const merged = normalizeBannerConfig(data);
-        setCachedData(CACHE_KEY, merged, CacheTTL.VERY_LONG);
+        setCachedData(CACHE_KEY, merged, CacheTTL.DAY);
         writeLastCheck(Date.now());
         window.dispatchEvent(new CustomEvent('sensei_hero_images_updated', { detail: merged }));
         return merged;
       }
       return null;
-    })
-    .catch((err) => {
+    } catch (err) {
       console.warn('Banner fetch error, fallback to cache:', err);
       return null;
-    })
-    .finally(() => {
+    } finally {
       inflightStudentFetch = null;
-    });
+    }
+  })();
 
   return inflightStudentFetch;
 }
@@ -116,13 +133,13 @@ export function useBannerConfig() {
       setConfig(normalizeBannerConfig(cached));
     }
 
-    // 2. LocalStorage-persisted fetch throttle (eliminates re-reads on new tabs/reloads and removes admin onSnapshot loop)
+    // 2. LocalStorage-persisted fetch throttle + 1-read version check
     const now = Date.now();
     const lastCheck = readLastCheck();
     const throttleMs = isAdmin ? ADMIN_THROTTLE_MS : STUDENT_THROTTLE_MS;
 
     if (!cached || now - lastCheck > throttleMs) {
-      fetchStudentBannerConfigOnce().then((merged) => {
+      fetchStudentBannerConfigOnce(cached).then((merged) => {
         if (merged) {
           setConfig(merged);
         }
