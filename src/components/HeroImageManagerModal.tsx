@@ -132,13 +132,403 @@ function normalizeExternalImageUrl(raw: string): string {
   return trimmed;
 }
 
+type BannerCompressionPreset = 'hero' | 'sides' | 'mobile' | 'popup';
+
+const SLOT_COMPRESSION_PRESETS: Record<
+  BannerCompressionPreset,
+  { maxDim: number; targetBytes: number }
+> = {
+  hero: { maxDim: 320, targetBytes: 12 * 1024 },   // Displayed ~128-160px wide -> <=12 KB
+  sides: { maxDim: 340, targetBytes: 15 * 1024 },  // Displayed 160px wide -> <=15 KB
+  mobile: { maxDim: 520, targetBytes: 15 * 1024 }, // Mobile horizontal strip -> <=15 KB
+  popup: { maxDim: 480, targetBytes: 18 * 1024 },  // Modal popup -> <=18 KB
+};
+
+async function compressImageSourceToTargetWebp(
+  srcDataUrl: string,
+  preset: BannerCompressionPreset = 'popup'
+): Promise<string> {
+  if (!srcDataUrl || srcDataUrl.startsWith('data:image/gif')) {
+    return srcDataUrl;
+  }
+
+  const { maxDim, targetBytes } = SLOT_COMPRESSION_PRESETS[preset];
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(srcDataUrl);
+    img.onload = () => {
+      try {
+        let width = img.width || maxDim;
+        let height = img.height || maxDim;
+
+        if (width > height) {
+          if (width > maxDim) {
+            height = Math.max(1, Math.round((height * maxDim) / width));
+            width = maxDim;
+          }
+        } else {
+          if (height > maxDim) {
+            width = Math.max(1, Math.round((width * maxDim) / height));
+            height = maxDim;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(srcDataUrl);
+          return;
+        }
+
+        const renderWithSize = (w: number, h: number, quality: number): string => {
+          canvas.width = w;
+          canvas.height = h;
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL('image/webp', quality);
+        };
+
+        let best = renderWithSize(width, height, 0.68);
+        const qualities = [0.56, 0.45, 0.36];
+
+        for (const q of qualities) {
+          if (best.length <= targetBytes) break;
+          const candidate = renderWithSize(width, height, q);
+          if (candidate.length < best.length) best = candidate;
+        }
+
+        // If still over budget, step dimensions down by 20% once
+        if (best.length > targetBytes && width > 180 && height > 120) {
+          const w2 = Math.max(120, Math.round(width * 0.8));
+          const h2 = Math.max(80, Math.round(height * 0.8));
+          const candidate = renderWithSize(w2, h2, 0.42);
+          if (candidate.length < best.length) best = candidate;
+        }
+
+        // Keep original if somehow original was already smaller
+        if (srcDataUrl.startsWith('data:') && srcDataUrl.length < best.length) {
+          resolve(srcDataUrl);
+        } else {
+          resolve(best);
+        }
+      } catch {
+        resolve(srcDataUrl);
+      }
+    };
+    img.src = srcDataUrl;
+  });
+}
+
 const CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID || "";
+
+let cachedDriveAuth: { token: string; expiresAt: number } | null = null;
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, base64Data] = dataUrl.split(',');
+  const mimeMatch = header.match(/data:([^;]+);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/webp';
+  const binary = atob(base64Data || '');
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+async function compressImageForDrive(rawDataUrl: string, mimeType?: string): Promise<Blob> {
+  if (!rawDataUrl || mimeType === 'image/gif' || rawDataUrl.startsWith('data:image/gif')) {
+    return dataUrlToBlob(rawDataUrl);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(dataUrlToBlob(rawDataUrl));
+    img.onload = () => {
+      try {
+        const MAX_DIM = 960;
+        let width = img.width || MAX_DIM;
+        let height = img.height || MAX_DIM;
+        if (width > height) {
+          if (width > MAX_DIM) {
+            height = Math.max(1, Math.round((height * MAX_DIM) / width));
+            width = MAX_DIM;
+          }
+        } else if (height > MAX_DIM) {
+          width = Math.max(1, Math.round((width * MAX_DIM) / height));
+          height = MAX_DIM;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrlToBlob(rawDataUrl));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const outUrl = canvas.toDataURL('image/webp', 0.82);
+        resolve(dataUrlToBlob(outUrl));
+      } catch {
+        resolve(dataUrlToBlob(rawDataUrl));
+      }
+    };
+    img.src = rawDataUrl;
+  });
+}
+
+async function getOrCreateDriveBannerFolder(token: string): Promise<string | null> {
+  try {
+    const q = encodeURIComponent(
+      "name='SenseiTLU_Banners' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+    );
+    const searchRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (searchRes.ok) {
+      const data = await searchRes.json();
+      if (data.files?.[0]?.id) return data.files[0].id;
+    }
+
+    const createRes = await fetch('https://www.googleapis.com/drive/v3/files?fields=id', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'SenseiTLU_Banners',
+        mimeType: 'application/vnd.google-apps.folder',
+      }),
+    });
+    if (createRes.ok) {
+      const created = await createRes.json();
+      return created.id || null;
+    }
+  } catch {
+    // Fallback to Drive root if folder lookup fails
+  }
+  return null;
+}
+
+async function uploadBlobToGoogleDrive(
+  blob: Blob,
+  filename: string,
+  token: string,
+  folderId?: string | null
+): Promise<string> {
+  const metadata: Record<string, any> = {
+    name: filename,
+    mimeType: blob.type || 'image/webp',
+  };
+  if (folderId) {
+    metadata.parents = [folderId];
+  }
+
+  const form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+  form.append('file', blob);
+
+  const uploadRes = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    }
+  );
+  if (!uploadRes.ok) {
+    const errText = await uploadRes.text();
+    throw new Error(`Upload Drive thất bại (${uploadRes.status}): ${errText}`);
+  }
+  const uploaded = await uploadRes.json();
+  const fileId = uploaded.id;
+  if (!fileId) {
+    throw new Error('Không nhận được File ID từ Google Drive.');
+  }
+
+  const permRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/permissions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+  });
+  if (!permRes.ok) {
+    console.warn('Could not set public reader permission on Drive file:', fileId);
+  }
+
+  return `https://lh3.googleusercontent.com/d/${fileId}`;
+}
 
 interface Props {
   isOpen?: boolean;
   onClose?: () => void;
   inline?: boolean;
 }
+
+const DriveDirectUploadButton = ({
+  multiple = false,
+  label = 'Lên Drive (0 KB)',
+  className = '',
+  onUploaded,
+  onError,
+}: {
+  multiple?: boolean;
+  label?: string;
+  className?: string;
+  onUploaded: (urls: string[]) => void;
+  onError?: (msg: string) => void;
+}) => {
+  const [uploading, setUploading] = useState(false);
+  const pendingFilesRef = React.useRef<File[]>([]);
+  const inputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const processUpload = async (files: File[], token: string) => {
+    if (files.length === 0) return;
+    setUploading(true);
+    try {
+      const folderId = await getOrCreateDriveBannerFolder(token);
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        const rawDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Không đọc được file ảnh'));
+          reader.onloadend = () => resolve((reader.result as string) || '');
+          reader.readAsDataURL(file);
+        });
+        const blob = await compressImageForDrive(rawDataUrl, file.type);
+        const ext = blob.type === 'image/gif' ? 'gif' : 'webp';
+        const cleanName = `${file.name.replace(/\.[^.]+$/, '')}_${Date.now()}.${ext}`;
+        const url = await uploadBlobToGoogleDrive(blob, cleanName, token, folderId);
+        uploadedUrls.push(url);
+      }
+      if (uploadedUrls.length > 0) {
+        onUploaded(uploadedUrls);
+      }
+    } catch (err: any) {
+      cachedDriveAuth = null;
+      onError?.(err?.message || 'Lỗi khi tải ảnh lên Google Drive.');
+    } finally {
+      pendingFilesRef.current = [];
+      setUploading(false);
+    }
+  };
+
+  const login = useGoogleLogin({
+    scope: 'https://www.googleapis.com/auth/drive.file',
+    onSuccess: (tokenResponse) => {
+      const expiresInSec = Number(tokenResponse.expires_in) || 3000;
+      cachedDriveAuth = {
+        token: tokenResponse.access_token,
+        expiresAt: Date.now() + Math.max(60, expiresInSec - 120) * 1000,
+      };
+      processUpload(pendingFilesRef.current, tokenResponse.access_token);
+    },
+    onError: () => {
+      pendingFilesRef.current = [];
+      onError?.('Chưa cấp quyền Google Drive nên không thể tải ảnh lên.');
+    },
+  });
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    if (cachedDriveAuth && Date.now() < cachedDriveAuth.expiresAt) {
+      processUpload(files, cachedDriveAuth.token);
+    } else {
+      pendingFilesRef.current = files;
+      login();
+    }
+  };
+
+  return (
+    <label
+      className={
+        className ||
+        'flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 rounded-lg cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors text-xs font-semibold'
+      }
+      title="Chọn ảnh từ máy và tự động đẩy lên Google Drive công khai (0 KB Firestore, 0 KB Vercel)"
+    >
+      <UploadCloud className={`w-3.5 h-3.5 ${uploading ? 'animate-bounce' : ''}`} />
+      <span>{uploading ? 'Đang đẩy Drive...' : label}</span>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        multiple={multiple}
+        disabled={uploading}
+        className="hidden"
+        onChange={handleFileChange}
+      />
+    </label>
+  );
+};
+
+const DriveMigrateAllButton = ({
+  count,
+  onMigrateWithToken,
+  onError,
+}: {
+  count: number;
+  onMigrateWithToken: (token: string) => Promise<void>;
+  onError: (msg: string) => void;
+}) => {
+  const [migrating, setMigrating] = useState(false);
+
+  const runMigration = async (token: string) => {
+    setMigrating(true);
+    try {
+      await onMigrateWithToken(token);
+    } catch (err: any) {
+      cachedDriveAuth = null;
+      onError(err?.message || 'Lỗi khi chuyển ảnh sang Google Drive.');
+    } finally {
+      setMigrating(false);
+    }
+  };
+
+  const login = useGoogleLogin({
+    scope: 'https://www.googleapis.com/auth/drive.file',
+    onSuccess: (tokenResponse) => {
+      const expiresInSec = Number(tokenResponse.expires_in) || 3000;
+      cachedDriveAuth = {
+        token: tokenResponse.access_token,
+        expiresAt: Date.now() + Math.max(60, expiresInSec - 120) * 1000,
+      };
+      runMigration(tokenResponse.access_token);
+    },
+    onError: () => {
+      onError('Chưa cấp quyền Google Drive nên không thể chuyển ảnh lên Drive.');
+    },
+  });
+
+  const handleClick = () => {
+    if (migrating) return;
+    if (cachedDriveAuth && Date.now() < cachedDriveAuth.expiresAt) {
+      runMigration(cachedDriveAuth.token);
+    } else {
+      login();
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      disabled={migrating}
+      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
+      title="Đẩy toàn bộ ảnh tải từ máy hiện tại lên Google Drive công khai để Firestore giảm về ~2 KB"
+    >
+      <Cloud className={`w-3.5 h-3.5 ${migrating ? 'animate-bounce' : ''}`} />
+      {migrating ? 'Đang chuyển lên Drive...' : `Đưa ${count} ảnh lên Drive (0 KB)`}
+    </button>
+  );
+};
 
 const DrivePicker = ({ onPick }: { onPick: (url: string) => void }) => {
   const login = useGoogleLogin({
@@ -1225,8 +1615,21 @@ const BannerSlotEditor = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {CLIENT_ID && (
+                        <DriveDirectUploadButton
+                          label="Tải từ máy → Drive (0 KB)"
+                          onUploaded={(urls) => {
+                            if (urls[0]) handleUpdateItem(item.id, { imageUrl: urls[0] });
+                          }}
+                        />
+                      )}
+                      {CLIENT_ID && (
+                        <DrivePicker
+                          onPick={(url) => handleUpdateItem(item.id, { imageUrl: url })}
+                        />
+                      )}
                       <label className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-xs font-semibold">
-                        <UploadCloud className="w-3.5 h-3.5" /> Từ thiết bị
+                        <UploadCloud className="w-3.5 h-3.5" /> Nén nhẹ lưu nhanh
                         <input
                           type="file"
                           accept="image/*"
@@ -1244,11 +1647,6 @@ const BannerSlotEditor = ({
                           }}
                         />
                       </label>
-                      {CLIENT_ID && (
-                        <DrivePicker
-                          onPick={(url) => handleUpdateItem(item.id, { imageUrl: url })}
-                        />
-                      )}
                     </div>
                   </div>
                 </div>
@@ -1266,9 +1664,32 @@ const BannerSlotEditor = ({
               <Plus className="w-4 h-4" />
               <span>Thêm ảnh &amp; link khác</span>
             </button>
+            {CLIENT_ID && (
+              <DriveDirectUploadButton
+                multiple={true}
+                label="Chọn nhiều ảnh máy → Drive (0 KB)"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-emerald-500/60 bg-emerald-50/60 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/30 text-xs font-bold transition-colors cursor-pointer"
+                onUploaded={(urls) => {
+                  const totalAfter = items.length + urls.length;
+                  const newSlides: BannerSlideItem[] = urls.map((url, i) => ({
+                    id: `${createBannerSlideId()}_drv_${i}`,
+                    imageUrl: url,
+                    linkUrl: '',
+                    weight:
+                      items.length === 0 && urls.length === 1
+                        ? 100
+                        : Math.max(10, Math.round(100 / totalAfter)),
+                    title: '',
+                  }));
+                  if (newSlides.length > 0) {
+                    onChangeItems([...items, ...newSlides]);
+                  }
+                }}
+              />
+            )}
             <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition-colors cursor-pointer">
               <UploadCloud className="w-3.5 h-3.5" />
-              <span>Tải nhanh thêm ảnh từ máy</span>
+              <span>Tải nhanh từ máy (nén nhỏ)</span>
               <input
                 type="file"
                 accept="image/*"
@@ -1310,6 +1731,7 @@ function HeroImageManagerModalContent({
   // Banner & appearance config state
   const [form, setForm] = useState<BannerConfig>(DEFAULT_BANNER_CONFIG);
   const [saving, setSaving] = useState(false);
+  const [recompressing, setRecompressing] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [mascotFileMissing, setMascotFileMissing] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
@@ -1660,6 +2082,7 @@ function HeroImageManagerModalContent({
     setSaveFeedback(null);
     try {
       const { cleanBase, shardsToUse, shardPayloads, mainDocPayload } = shardPlan;
+      const metaVersion = Date.now();
 
       const writeTasks: Promise<void>[] = [
         setDoc(
@@ -1667,6 +2090,15 @@ function HeroImageManagerModalContent({
           {
             ...mainDocPayload,
             bannerShards: shardsToUse,
+            bannerMetaVersion: metaVersion,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        ),
+        setDoc(
+          doc(db, "settings", "banner_meta"),
+          {
+            version: metaVersion,
             updatedAt: serverTimestamp(),
           },
           { merge: true }
@@ -1693,6 +2125,7 @@ function HeroImageManagerModalContent({
         ...prev,
         ...cleanBase,
         bannerShards: shardsToUse,
+        bannerMetaVersion: metaVersion,
         updatedAt: undefined,
       }));
 
@@ -1700,10 +2133,14 @@ function HeroImageManagerModalContent({
       const broadcastPayload: BannerConfig = {
         ...cleanBase,
         bannerShards: shardsToUse,
-        updatedAt: Date.now(),
+        bannerMetaVersion: metaVersion,
+        updatedAt: metaVersion,
       };
-      setCachedData("hero_images_settings", broadcastPayload, CacheTTL.LONG);
-      setCachedData("sensei_banner_config_v2", broadcastPayload, CacheTTL.LONG);
+      setCachedData("hero_images_settings", broadcastPayload, CacheTTL.DAY);
+      setCachedData("sensei_banner_config_v2", broadcastPayload, CacheTTL.DAY);
+      try {
+        localStorage.setItem("sensei_banner_last_check_v2", String(metaVersion));
+      } catch {}
       window.dispatchEvent(
         new CustomEvent("sensei_hero_images_updated", {
           detail: broadcastPayload,
@@ -1732,11 +2169,15 @@ function HeroImageManagerModalContent({
     }
   };
 
-  const compressBannerFile = (file: File, onDone: (base64: string) => void) => {
-    if (file.type === "image/gif" && file.size > 400 * 1024) {
+  const compressBannerFile = (
+    file: File,
+    onDone: (base64: string) => void,
+    preset: BannerCompressionPreset = 'popup'
+  ) => {
+    if (file.type === "image/gif" && file.size > 250 * 1024) {
       setSaveFeedback({
         type: 'error',
-        message: 'Ảnh GIF tải trực tiếp phải dưới 400KB để tránh đầy Firestore. Với ảnh nặng hơn, hãy up lên Google Drive/ImgBB rồi dán link.',
+        message: 'Ảnh GIF tải trực tiếp phải dưới 250KB để tránh đầy Reads Firestore. Với ảnh nặng hơn, hãy up lên Google Drive/ImgBB rồi dán link.',
       });
       onDone('');
       return;
@@ -1751,42 +2192,142 @@ function HeroImageManagerModalContent({
 
     const reader = new FileReader();
     reader.onerror = () => onDone('');
-    reader.onloadend = () => {
-      if (file.type === "image/gif") {
-        onDone((reader.result as string) || '');
-      } else {
-        const img = new Image();
-        img.onerror = () => onDone('');
-        img.onload = () => {
-          const canvas = document.createElement("canvas");
-          let width = img.width;
-          let height = img.height;
-
-          const MAX_SIZE = 640;
-          if (width > height) {
-            if (width > MAX_SIZE) {
-              height *= MAX_SIZE / width;
-              width = MAX_SIZE;
-            }
-          } else {
-            if (height > MAX_SIZE) {
-              width *= MAX_SIZE / height;
-              height = MAX_SIZE;
-            }
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext("2d");
-          ctx?.drawImage(img, 0, 0, width, height);
-
-          const compressedBase64 = canvas.toDataURL("image/webp", 0.65);
-          onDone(compressedBase64);
-        };
-        img.src = reader.result as string;
+    reader.onloadend = async () => {
+      const rawDataUrl = (reader.result as string) || '';
+      if (!rawDataUrl || file.type === "image/gif") {
+        onDone(rawDataUrl);
+        return;
       }
+      const compressed = await compressImageSourceToTargetWebp(rawDataUrl, preset);
+      onDone(compressed);
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleRecompressAllBase64 = async () => {
+    if (recompressing) return;
+    setRecompressing(true);
+    setSaveFeedback(null);
+    const beforeKB = shardPlan.totalKB;
+
+    try {
+      const recompressList = async (
+        items: BannerSlideItem[] | undefined,
+        preset: BannerCompressionPreset
+      ): Promise<BannerSlideItem[]> => {
+        if (!Array.isArray(items) || items.length === 0) return [];
+        return Promise.all(
+          items.map(async (item) => {
+            if (!item?.imageUrl?.trim().startsWith('data:')) return item;
+            const optimized = await compressImageSourceToTargetWebp(item.imageUrl.trim(), preset);
+            return { ...item, imageUrl: optimized };
+          })
+        );
+      };
+
+      const [
+        heroLeftItems,
+        heroRightItems,
+        sideLeftItems,
+        sideRightItems,
+        mobileBannerItems,
+        popupItems,
+      ] = await Promise.all([
+        recompressList(form.heroLeftItems, 'hero'),
+        recompressList(form.heroRightItems, 'hero'),
+        recompressList(form.sideLeftItems, 'sides'),
+        recompressList(form.sideRightItems, 'sides'),
+        recompressList(form.mobileBannerItems, 'mobile'),
+        recompressList(form.popupItems, 'popup'),
+      ]);
+
+      const nextForm: BannerConfig = {
+        ...form,
+        heroLeftItems,
+        heroRightItems,
+        sideLeftItems,
+        sideRightItems,
+        mobileBannerItems,
+        popupItems,
+      };
+      setForm(nextForm);
+
+      const afterKB = Math.round(estimateJsonBytes(buildSavePayload(nextForm)) / 1024);
+      const savedKB = Math.max(0, beforeKB - afterKB);
+      setSaveFeedback({
+        type: 'success',
+        message:
+          savedKB > 0
+            ? `Đã nén siêu gọn ${base64SlideCount} ảnh từ ${beforeKB} KB xuống còn ${afterKB} KB (giảm ${savedKB} KB)! Hãy bấm "Lưu cài đặt" bên dưới để cập nhật lên Firestore.`
+            : `Các ảnh hiện tại đã ở mức tối ưu (${afterKB} KB).`,
+      });
+    } catch (err) {
+      console.error('Recompress error:', err);
+      setSaveFeedback({
+        type: 'error',
+        message: 'Không thể nén lại ảnh, vui lòng thử lại.',
+      });
+    } finally {
+      setRecompressing(false);
+    }
+  };
+
+  const handleMigrateAllBase64ToDrive = async (token: string) => {
+    setSaveFeedback(null);
+    const beforeKB = shardPlan.totalKB;
+    const folderId = await getOrCreateDriveBannerFolder(token);
+    let migratedCount = 0;
+
+    const migrateList = async (
+      items: BannerSlideItem[] | undefined,
+      prefix: string
+    ): Promise<BannerSlideItem[]> => {
+      if (!Array.isArray(items) || items.length === 0) return [];
+      const result: BannerSlideItem[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const url = item?.imageUrl?.trim() || '';
+        if (!url.startsWith('data:')) {
+          result.push(item);
+          continue;
+        }
+        const blob = await compressImageForDrive(url);
+        const ext = blob.type === 'image/gif' ? 'gif' : 'webp';
+        const driveUrl = await uploadBlobToGoogleDrive(
+          blob,
+          `senseitlu_${prefix}_${i + 1}_${Date.now()}.${ext}`,
+          token,
+          folderId
+        );
+        migratedCount++;
+        result.push({ ...item, imageUrl: driveUrl });
+      }
+      return result;
+    };
+
+    const heroLeftItems = await migrateList(form.heroLeftItems, 'hero_left');
+    const heroRightItems = await migrateList(form.heroRightItems, 'hero_right');
+    const sideLeftItems = await migrateList(form.sideLeftItems, 'side_left');
+    const sideRightItems = await migrateList(form.sideRightItems, 'side_right');
+    const mobileBannerItems = await migrateList(form.mobileBannerItems, 'mobile');
+    const popupItems = await migrateList(form.popupItems, 'popup');
+
+    const nextForm: BannerConfig = {
+      ...form,
+      heroLeftItems,
+      heroRightItems,
+      sideLeftItems,
+      sideRightItems,
+      mobileBannerItems,
+      popupItems,
+    };
+    setForm(nextForm);
+
+    const afterKB = Math.round(estimateJsonBytes(buildSavePayload(nextForm)) / 1024);
+    setSaveFeedback({
+      type: 'success',
+      message: `Đã đẩy ${migratedCount} ảnh lên Google Drive thành công! Dung lượng Firestore giảm từ ${beforeKB} KB xuống còn ${afterKB} KB (~1 Read Unit/khách). Hãy bấm "Lưu cài đặt" ngay bên dưới!`,
+    });
   };
 
   const selectedMascotObj =
@@ -2187,7 +2728,7 @@ function HeroImageManagerModalContent({
               onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, sideLeftRotateMode: mode }))}
               rotateSeconds={form.sideLeftRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, sideLeftRotateSeconds: secs }))}
-              onCompressFile={compressBannerFile}
+              onCompressFile={(file, cb) => compressBannerFile(file, cb, 'sides')}
             />
 
             <BannerSlotEditor
@@ -2202,7 +2743,7 @@ function HeroImageManagerModalContent({
               onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, sideRightRotateMode: mode }))}
               rotateSeconds={form.sideRightRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, sideRightRotateSeconds: secs }))}
-              onCompressFile={compressBannerFile}
+              onCompressFile={(file, cb) => compressBannerFile(file, cb, 'sides')}
             />
           </div>
         )}
@@ -2253,7 +2794,7 @@ function HeroImageManagerModalContent({
               onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, heroLeftRotateMode: mode }))}
               rotateSeconds={form.heroLeftRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, heroLeftRotateSeconds: secs }))}
-              onCompressFile={compressBannerFile}
+              onCompressFile={(file, cb) => compressBannerFile(file, cb, 'hero')}
             />
 
             <BannerSlotEditor
@@ -2268,7 +2809,7 @@ function HeroImageManagerModalContent({
               onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, heroRightRotateMode: mode }))}
               rotateSeconds={form.heroRightRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, heroRightRotateSeconds: secs }))}
-              onCompressFile={compressBannerFile}
+              onCompressFile={(file, cb) => compressBannerFile(file, cb, 'hero')}
             />
           </div>
         )}
@@ -2315,7 +2856,7 @@ function HeroImageManagerModalContent({
               onChangeRotateMode={(mode) => setForm((prev) => ({ ...prev, mobileBannerRotateMode: mode }))}
               rotateSeconds={form.mobileBannerRotateSeconds || 5}
               onChangeRotateSeconds={(secs) => setForm((prev) => ({ ...prev, mobileBannerRotateSeconds: secs }))}
-              onCompressFile={compressBannerFile}
+              onCompressFile={(file, cb) => compressBannerFile(file, cb, 'mobile')}
             />
           </div>
         )}
@@ -2394,7 +2935,7 @@ function HeroImageManagerModalContent({
                 kind="popup"
                 popupSwitchMode={form.popupSwitchMode || 'weighted'}
                 onChangePopupSwitchMode={(mode) => setForm((prev) => ({ ...prev, popupSwitchMode: mode }))}
-                onCompressFile={compressBannerFile}
+                onCompressFile={(file, cb) => compressBannerFile(file, cb, 'popup')}
               />
 
               {/* Trigger Mechanism */}
@@ -2701,12 +3242,34 @@ function HeroImageManagerModalContent({
           </div>
 
           {(base64SlideCount > 0 || shardPlan.shardsToUse.length > 0) && (
-            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed space-y-1.5">
-              <div>
-                ⚠️ <strong>Cảnh báo Quota Firestore Enterprise:</strong> Đang có <strong>{base64SlideCount} ảnh tải từ máy</strong> ({shardPlan.totalKB} KB). Firestore Enterprise tính <strong>1 Write Unit / 1 KiB</strong> và <strong>1 Read Unit / 4 KiB</strong>, nên cấu hình này tốn ~<strong>{Math.max(1, Math.ceil(shardPlan.totalBytes / 1024)).toLocaleString('vi-VN')} Write Units</strong> mỗi lần bấm Lưu (Free 40k/ngày) và ~<strong>{Math.max(1, Math.ceil(shardPlan.totalBytes / 4096)).toLocaleString('vi-VN')} Read Units</strong> mỗi khách mới (Free 50k/ngày).
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  ⚠️ <strong>Cảnh báo Quota Firestore Enterprise:</strong> Đang có <strong>{base64SlideCount} ảnh lưu trực tiếp</strong> ({shardPlan.totalKB} KB ≈ <strong>{Math.max(1, Math.ceil(shardPlan.totalBytes / 4096)).toLocaleString('vi-VN')} Read Units/khách</strong> · <strong>{Math.max(1, Math.ceil(shardPlan.totalBytes / 1024)).toLocaleString('vi-VN')} Write Units/lần lưu</strong>).
+                </div>
+                {base64SlideCount > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {CLIENT_ID && (
+                      <DriveMigrateAllButton
+                        count={base64SlideCount}
+                        onMigrateWithToken={handleMigrateAllBase64ToDrive}
+                        onError={(msg) => setSaveFeedback({ type: 'error', message: msg })}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleRecompressAllBase64}
+                      disabled={recompressing}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${recompressing ? 'animate-spin' : ''}`} />
+                      {recompressing ? 'Đang nén ảnh...' : `Nén nhẹ ${base64SlideCount} ảnh`}
+                    </button>
+                  </div>
+                )}
               </div>
               <div>
-                ✅ <strong>Cách khắc phục triệt để (0 tốn Firestore + 0 tốn Vercel):</strong> Upload ảnh lên <strong>ImgBB / Postimages / Cloudinary / Google Drive</strong> (nhớ bật chia sẻ công khai) rồi dán link vào ô URL — dung lượng Firestore sẽ tụt xuống còn <strong>~2 KB</strong> (~<strong>2 Writes</strong> / ~<strong>1 Read</strong>), chịu tải hàng chục nghìn lượt mỗi ngày!
+                ✅ <strong>Dùng ảnh tự thiết kế (customize) mà vẫn gần như 0 Reads Firestore:</strong> Bấm nút <strong>"Lên Drive (0 KB)"</strong> ngay trên từng khung ảnh (hoặc nút xanh <strong>"Đưa {base64SlideCount} ảnh lên Drive"</strong> ở trên) để web tự upload ảnh từ máy lên Google Drive của bạn &amp; tạo link công khai — Firestore tụt về <strong>~2 KB (1 Read/khách)</strong> và <strong>0 KB Vercel</strong>!
               </div>
               {shardPlan.shardsToUse.length > 0 && (
                 <div>
