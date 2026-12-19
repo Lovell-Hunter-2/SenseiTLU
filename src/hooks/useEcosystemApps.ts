@@ -58,12 +58,15 @@ export function useEcosystemApps() {
 
   useEffect(() => {
     const now = Date.now();
-    const lastCheck = Number(sessionStorage.getItem('sensei_ecosystem_last_check') || 0);
-    const THROTTLE_MS = 60 * 60 * 1000; // 1 hour per session
+    let lastCheck = 0;
+    try {
+      lastCheck = Number(localStorage.getItem('sensei_ecosystem_last_check') || 0);
+    } catch {}
+    const THROTTLE_MS = 6 * 60 * 60 * 1000; // 6 hours across tabs
 
     const cached = getCachedData<EcosystemAppItem[]>('ecosystem_apps', true);
 
-    // If cache is fresh (< 1 hour in this session), skip Firestore read completely (0 reads!)
+    // If cache is fresh (< 6 hours), skip Firestore read completely (0 reads!)
     if (cached && cached.length > 0 && now - lastCheck < THROTTLE_MS) {
       return;
     }
@@ -86,8 +89,10 @@ export function useEcosystemApps() {
           }
         }
         setApps(merged);
-        setCachedData('ecosystem_apps', merged, CacheTTL.LONG);
-        sessionStorage.setItem('sensei_ecosystem_last_check', String(now));
+        setCachedData('ecosystem_apps', merged, CacheTTL.VERY_LONG);
+        try {
+          localStorage.setItem('sensei_ecosystem_last_check', String(now));
+        } catch {}
       } catch (err) {
         console.warn('Error fetching ecosystem apps, using cache:', err);
       } finally {
