@@ -64,6 +64,7 @@ export interface BannerConfig {
   webTheme?: WebTheme;
   mainMascot?: string;
   bannerShards?: BannerShardKey[]; // Auto-populated only when total config overflows single doc limit
+  bannerMetaVersion?: number; // Timestamp version for 1-read metadata cache validation
 
   // 1. Ảnh 2 bên ô tìm kiếm Trang chủ (Hero Home)
   heroLeftUrl?: string;
